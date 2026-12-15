@@ -386,7 +386,8 @@ def save(
                 raise ApiError(
                     409,
                     "CARRIER_IN_USE",
-                    "This carrier has linked resources. Keep its carrier role; you may deactivate it.",
+                    "This carrier has linked resources. Keep its carrier role; "
+                    "you may deactivate it.",
                 )
     record: ReferenceRecord | None
     if record_id is None:

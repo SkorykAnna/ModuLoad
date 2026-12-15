@@ -253,13 +253,17 @@ def test_seed_is_repeatable_and_preserves_edits(workspace):
         original_hash = user.password_hash
         first = seed(session, PASSWORDS)
         second = seed(session, {key: "changed-test-password" for key in PASSWORDS})
-        assert first == second == {
-            "parties": 6,
-            "locations": 6,
-            "equipment_profiles": 3,
-            "drivers": 2,
-            "vehicles": 3,
-        }
+        assert (
+            first
+            == second
+            == {
+                "parties": 6,
+                "locations": 6,
+                "equipment_profiles": 3,
+                "drivers": 2,
+                "vehicles": 3,
+            }
+        )
         assert party.name == "User edit retained" and user.password_hash == original_hash
         assert session.get(EquipmentProfile, demo_id("equipment:52ft")).payload_lb is None
 

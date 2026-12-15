@@ -116,9 +116,7 @@ def identity(principal: Principal, session: Database) -> Identity:
 
 
 @router.post("/login", response_model=Identity)
-def login(
-    payload: LoginInput, request: Request, response: Response, session: Database
-) -> Identity:
+def login(payload: LoginInput, request: Request, response: Response, session: Database) -> Identity:
     user = session.scalar(select(User).where(User.username == payload.username.strip().lower()))
     try:
         PASSWORDS.verify(
