@@ -15,7 +15,9 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 1 — login throttling | Migration `0005_login_throttle`; 10 невдалих спроб на username / 30 на адресу за 15 хв → 429 на 15 хв; ключі — SHA-256 | **Passed**: 37 tests на PostgreSQL 18; застосовано в Supabase |
 | Phase 1 — users, roles, facility scope (ADR 0008) | Admin/Dispatcher/Read-only, сторінка Users, facility scope, тимчасові паролі з обов'язковою зміною; migration `0006_users_roles` | **Passed**: 41 backend tests на PostgreSQL; frontend див. нижче |
 | Phase 1 — решта | Не завершена | Решта resources (за потреби) і повне permission coverage нових модулів |
-| Phase 2–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
+| Phase 2a — shipments (FR-01) | Shipments, references (пошук за будь-яким), multi-PU/DEL stops, appointment revisions (оригінал зберігається, DST-перевірка), cargo lines, readiness для BOOKED, статуси, clone, duplicate review; migration `0007_shipments`; UI | **Passed** у Vercel Sandbox: 43 backend tests; frontend — див. зріз |
+| Phase 2b — карта й трекінг | Mapbox, geocoding демо-адрес, симульовані провайдери MacroPoint / Trucker Tools / ELD | У роботі |
+| Phase 3–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
 
 ## Зріз mixed fleet (ADR 0006) — 2026-12-15
 

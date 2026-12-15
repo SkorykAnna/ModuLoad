@@ -3,6 +3,7 @@ import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kin
 import { HealthPanel } from '../components/HealthPanel';
 import { PasswordChange } from '../components/PasswordChange';
 import { ReferencePage } from '../components/ReferencePage';
+import { ShipmentsPage } from '../components/ShipmentsPage';
 import { UsersPage } from '../components/UsersPage';
 import { describeRoles, isAdmin } from './permissions';
 import { labels, navigate, useRoute } from './navigation';
@@ -62,12 +63,13 @@ export function App() {
   let content;
   if (route.page === 'overview') content = <Overview />;
   else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
+  else if (route.page === 'shipments') content = <ShipmentsPage key={`${route.id}:${route.q}:${route.status}:${route.offset}`} route={route} identity={identity} />;
   else if (route.page === 'users') content = admin ? <UsersPage identity={identity} /> : <p role="alert" className="error-banner">Only administrators can manage users.</p>;
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
     <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true">C</span><div>Cubature<span className="brand-subtitle">Transportation management</span></div></div>
-      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Shipments', 'Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
+      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Operations</p><button className={`nav-button ${route.page === 'shipments' ? 'nav-active' : ''}`} onClick={() => navigate('shipments')}>Shipments</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
     <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
       <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>Cubature &middot; Local reference-data demo &middot; No external integrations</footer></main></div>
   </div>;

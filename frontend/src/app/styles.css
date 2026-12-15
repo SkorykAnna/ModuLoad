@@ -116,3 +116,21 @@ td button { font-size: 11px; padding: 7px 10px; }
 .login-card.wide { max-width: 560px; }
 .link-button { background: none; border: 0; color: #166560; text-decoration: underline; margin-top: 12px; cursor: pointer; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.page-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.shipment-form .panel { margin-bottom: 20px; }
+.plain-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.form-row { display: grid; grid-template-columns: 160px 1fr 1fr auto; gap: 8px; align-items: center; }
+.stop-list { list-style: none; margin: 0; padding: 0 22px 22px; display: grid; gap: 14px; }
+.stop-card { border: 1px solid #d7e2e8; border-radius: 6px; padding: 14px; display: grid; gap: 12px; }
+.stop-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.appointment-grid { background: #f6f9fa; padding: 10px; border-radius: 5px; }
+.history-table { font-size: 11px; }
+.warning-notice { border-left-color: #b7791f; background: #fdf6e7; }
+.status-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; background: #e4eaee; }
+.status-booked, .status-active { background: #dcefe9; color: #104e4a; }
+.status-cancelled { background: #f4e1e1; color: #7a2e2e; }
+.sticky-actions { position: sticky; bottom: 0; background: white; padding: 12px 16px; border: 1px solid #dce4e9; border-radius: 6px; }
+.pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+tr.clickable { cursor: pointer; }
+@media (max-width: 680px) { .form-row { grid-template-columns: 1fr; } }

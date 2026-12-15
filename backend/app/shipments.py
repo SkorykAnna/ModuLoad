@@ -427,7 +427,7 @@ def write_children(
     if unknown:
         raise ApiError(422, "INVALID_STOP", "A stop does not belong to this shipment.")
     kept = {stop.id for stop in payload.stops if stop.id}
-    for stop_id, stop in existing.items():
+    for stop_id, removed in existing.items():
         if stop_id not in kept:
             if shipment.status != "DRAFT":
                 raise ApiError(
@@ -435,7 +435,7 @@ def write_children(
                     "STOP_REMOVAL_LOCKED",
                     "Stops can be removed only while the shipment is a draft.",
                 )
-            session.delete(stop)
+            session.delete(removed)
     session.flush()
     stop_ids: list[UUID] = []
     for index, item in enumerate(payload.stops, start=1):
