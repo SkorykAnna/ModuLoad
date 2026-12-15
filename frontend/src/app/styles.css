@@ -134,3 +134,10 @@ td button { font-size: 11px; padding: 7px 10px; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
 tr.clickable { cursor: pointer; }
 @media (max-width: 680px) { .form-row { grid-template-columns: 1fr; } }
+.tracking-panel { margin-bottom: 20px; }
+.map-box { width: 100%; height: 360px; border-radius: 6px; border: 1px solid #dce4e9; background: #eef3f5; }
+.legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.dot.pickup { background: #2f7a52; } .dot.delivery { background: #b03a2e; } .dot.truck { background: #1f4fa3; }
+.align-end { display: flex; align-items: flex-end; }
+.pad { padding: 18px 22px; }

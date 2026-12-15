@@ -16,7 +16,7 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 1 — users, roles, facility scope (ADR 0008) | Admin/Dispatcher/Read-only, сторінка Users, facility scope, тимчасові паролі з обов'язковою зміною; migration `0006_users_roles` | **Passed**: 41 backend tests на PostgreSQL; frontend див. нижче |
 | Phase 1 — решта | Не завершена | Решта resources (за потреби) і повне permission coverage нових модулів |
 | Phase 2a — shipments (FR-01) | Shipments, references (пошук за будь-яким), multi-PU/DEL stops, appointment revisions (оригінал зберігається, DST-перевірка), cargo lines, readiness для BOOKED, статуси, clone, duplicate review; migration `0007_shipments`; UI | **Passed** у Vercel Sandbox: 43 backend tests; frontend — див. зріз |
-| Phase 2b — карта й трекінг | Mapbox, geocoding демо-адрес, симульовані провайдери MacroPoint / Trucker Tools / ELD | У роботі |
+| Phase 2b — карта й трекінг (ADR 0009) | Координати локацій + geocoding у браузері, карта Mapbox, tracking sessions/events, симулятори MacroPoint / Trucker Tools / ELD; migration `0008_tracking` | Див. результати перевірки нижче |
 | Phase 3–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
 
 ## Зріз mixed fleet (ADR 0006) — 2026-12-15
