@@ -662,3 +662,89 @@ def test_shipment_validation_readiness_and_roles(workspace):
     assert client.get("/api/v1/shipments").json()["total"] >= 3
     forbidden = send(client, "POST", "/api/v1/shipments", viewer, shipment_payload())
     assert forbidden.status_code == 403
+
+
+def test_simulated_tracking_follows_the_route_and_respects_roles(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    booked = str(demo_id("shipment:multi-pickup"))
+    draft = str(demo_id("shipment:consolidation"))
+    overview = client.get(f"/api/v1/shipments/{booked}/tracking").json()
+    assert overview["route_mappable"] is True and overview["events"] == []
+    not_booked = client.post(
+        f"/api/v1/shipments/{draft}/tracking", headers=headers, json={"provider": "ELD_SIM"}
+    )
+    assert not_booked.status_code == 409 and not_booked.json()["code"] == "NOT_TRACKABLE"
+    started = client.post(
+        f"/api/v1/shipments/{booked}/tracking",
+        headers=headers,
+        json={"provider": "MACROPOINT_SIM", "vehicle_id": str(demo_id("vehicle:straight"))},
+    )
+    assert started.status_code == 201, started.text
+    session = started.json()["sessions"][0]
+    assert session["simulated"] is True and session["steps_total"] == 8
+    second = client.post(
+        f"/api/v1/shipments/{booked}/tracking", headers=headers, json={"provider": "ELD_SIM"}
+    )
+    assert second.status_code == 409
+    for _ in range(session["steps_total"] + 1):
+        result = client.post(
+            f"/api/v1/shipments/{booked}/tracking/{session['id']}/advance", headers=headers
+        )
+        assert result.status_code == 200
+    events = result.json()["events"]
+    arrivals = [event["stop_id"] for event in events if event["event_type"] == "ARRIVED"]
+    assert arrivals == [stop["stop_id"] for stop in result.json()["route"]]
+    assert len({event["external_id"] for event in events}) == len(events)
+    done = client.post(
+        f"/api/v1/shipments/{booked}/tracking/{session['id']}/advance", headers=headers
+    )
+    assert done.status_code == 409 and done.json()["code"] == "TRACKING_COMPLETE"
+    stopped = client.post(
+        f"/api/v1/shipments/{booked}/tracking/{session['id']}/stop", headers=headers
+    )
+    assert stopped.json()["sessions"][0]["status"] == "STOPPED"
+
+    client.cookies.clear()
+    viewer = csrf_headers(client, "demo.viewer")
+    refused = client.post(
+        f"/api/v1/shipments/{booked}/tracking", headers=viewer, json={"provider": "ELD_SIM"}
+    )
+    assert refused.status_code == 403
+
+
+def test_location_coordinates_are_paired_and_marked(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.admin")
+
+    def post(payload):
+        return client.post(
+            "/api/v1/references/locations",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json=payload,
+        )
+
+    half = post({"name": "Half coords", "kind": "FACILITY", "latitude": "41.5"})
+    assert half.status_code == 422
+    manual = post(
+        {"name": "Typed coords", "kind": "FACILITY", "latitude": "41.5", "longitude": "-87.9"}
+    )
+    assert manual.status_code == 201 and manual.json()["geocode_status"] == "MANUAL"
+    geocoded = post(
+        {
+            "name": "Found by search",
+            "kind": "FACILITY",
+            "address_line": "1 Demo Way",
+            "latitude": "41.500001",
+            "longitude": "-87.900001",
+            "geocode_status": "GEOCODED",
+            "geocode_source": "mapbox",
+        }
+    )
+    assert geocoded.json()["geocode_status"] == "GEOCODED"
+    assert (
+        post({"name": "None", "kind": "CITY", "geocode_status": "GEOCODED"}).json()[
+            "geocode_status"
+        ]
+        == "NONE"
+    )

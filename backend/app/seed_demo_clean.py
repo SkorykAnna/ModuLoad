@@ -2,6 +2,7 @@
 
 import json
 import secrets
+from decimal import Decimal
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -30,6 +31,16 @@ def demo_id(label: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"cubature:synthetic:{label}")
 
 
+DEMO_COORDINATES = (
+    ("location:0", "41.880000", "-88.007800"),
+    ("location:1", "41.878100", "-87.629800"),
+    ("location:2", "42.331400", "-83.045800"),
+    ("location:3", "41.499300", "-81.694400"),
+    ("location:4", "33.749000", "-84.388000"),
+    ("location:5", "39.952600", "-75.165200"),
+    ("facility:lombard", "41.871000", "-88.031000"),
+    ("facility:detroit", "42.360000", "-83.070000"),
+)
 DEMO_USERS = {"demo.admin": "ADMIN", "demo.viewer": "READ_ONLY", "demo.dispatcher": "DISPATCHER"}
 
 
@@ -125,6 +136,19 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
                     origin="DEMO_SYNTHETIC",
                 )
             )
+    session.flush()
+    # Approximate public city centers so demo routes can be mapped. Fills only empty
+    # coordinates of synthetic records; never overwrites a user's edit.
+    for label, latitude, longitude in DEMO_COORDINATES:
+        location = session.get(Location, demo_id(label))
+        if (
+            location is not None
+            and location.origin == "DEMO_SYNTHETIC"
+            and location.latitude is None
+        ):
+            location.latitude, location.longitude = Decimal(latitude), Decimal(longitude)
+            location.geocode_status = "MANUAL"
+            location.geocode_source = "Approximate city center (synthetic demo)"
     session.flush()
     dispatcher = demo_id("demo.dispatcher")
     if (

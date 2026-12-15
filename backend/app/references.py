@@ -61,6 +61,24 @@ class LocationInput(ReferenceInput):
     city: str | None = Field(default=None, max_length=100)
     state: str | None = None
     timezone: str | None = None
+    address_line: str | None = Field(default=None, max_length=200)
+    postal_code: str | None = Field(default=None, max_length=10)
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90, decimal_places=6)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180, decimal_places=6)
+    geocode_status: Literal["NONE", "MANUAL", "GEOCODED"] = "NONE"
+    geocode_source: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def coordinates(self) -> "LocationInput":
+        self.address_line = self.address_line or None
+        self.postal_code = self.postal_code or None
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both latitude and longitude, or neither")
+        if self.latitude is None:
+            self.geocode_status, self.geocode_source = "NONE", None
+        elif self.geocode_status == "NONE":
+            self.geocode_status = "MANUAL"
+        return self
 
     @field_validator("city")
     @classmethod

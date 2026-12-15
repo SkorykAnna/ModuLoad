@@ -139,11 +139,28 @@ class Location(ReferenceRecord):
     city: Mapped[str | None] = mapped_column(String(100))
     state: Mapped[str | None] = mapped_column(String(2))
     timezone: Mapped[str | None] = mapped_column(String(64))
+    address_line: Mapped[str | None] = mapped_column(String(200))
+    postal_code: Mapped[str | None] = mapped_column(String(10))
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    # NONE: no coordinates; MANUAL: typed or picked by a user; GEOCODED: from a provider.
+    geocode_status: Mapped[str] = mapped_column(String(10), server_default="NONE")
+    geocode_source: Mapped[str | None] = mapped_column(String(200))
     __table_args__ = (
         UniqueConstraint("organization_id", "id"),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("kind IN ('CITY', 'FACILITY', 'UNRESOLVED')", name="valid_kind"),
+        CheckConstraint("(latitude IS NULL) = (longitude IS NULL)", name="coordinates_paired"),
+        CheckConstraint(
+            "latitude IS NULL OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)",
+            name="coordinates_range",
+        ),
+        CheckConstraint(
+            "geocode_status IN ('NONE', 'MANUAL', 'GEOCODED') "
+            "AND (geocode_status = 'NONE') = (latitude IS NULL)",
+            name="geocode_status_valid",
+        ),
     )
 
 
@@ -243,6 +260,7 @@ class Vehicle(EquipmentMeasures, ReferenceRecord):
     carrier_party_id: Mapped[UUID | None] = mapped_column(index=True)
     profile_id: Mapped[UUID | None] = mapped_column(index=True)
     __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
         *equipment_constraints(),
         *resource_constraints(),
         ForeignKeyConstraint(

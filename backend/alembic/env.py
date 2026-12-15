@@ -2,7 +2,11 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.config import Settings
-from app.db import reference_models, shipment_models  # noqa: F401 — register metadata
+from app.db import (  # noqa: F401 — register metadata
+    reference_models,
+    shipment_models,
+    tracking_models,
+)
 from app.db.models import Base
 
 supplied_connection = context.config.attributes.get("connection")
