@@ -11,7 +11,7 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 0 — discovery/bootstrap | Виконано локальний discovery та bootstrap, ADR 0001–0004 | Source exclusions/privacy checks пройдені; proposed defaults не стали затвердженими правилами |
 | Phase 1 — PostgreSQL foundation | Реальна PostgreSQL 17.12, дві additive migrations | **Passed**: upgrade, повторний upgrade, metadata comparison, constraints, readiness=200 |
 | Phase 1 — local auth/reference slice | Local sessions, organization scope, demo Admin/Read-only; parties, locations, equipment profiles; synthetic seed та UI | **Passed**: API/PG permission/idempotency/version tests, browser create/edit/refresh/read-only |
-| Phase 1 — mixed fleet (ADR 0006) | Carriers, drivers, vehicles, розширені equipment measures; migration `0003_fleet`; UI, seed, tests | **Код готовий, перевірки ще не запущені** — див. розділ нижче |
+| Phase 1 — mixed fleet (ADR 0006) | Carriers, drivers, vehicles, розширені equipment measures; migration `0003_fleet`; UI, seed, tests | **Passed** у Vercel Sandbox (див. розділ нижче) |
 | Phase 1 — решта | Не завершена | Users/roles administration, facility scope, решта resources та permission coverage |
 | Phase 2–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
 
@@ -36,12 +36,17 @@ Codex зупинився після backend-частини (migration `0003_flee
   nominal ≠ internal, evidence required, CARRIER_IN_USE); оновлено очікування seed.
   Frontend unit `tests/references.test.ts` для payloads.
 
-| Check | Результат |
+| Check (Vercel Sandbox, Ubuntu, Python 3.12, PostgreSQL 18, 2026-12-15) | Результат |
 |---|---|
-| Ruff / mypy / pytest (PG) | **Not run** — середовище Claude не мало Python-залежностей і локальної VM |
-| `alembic upgrade head` → `0003_fleet` на demo DB | **Not run** |
-| npm lint / typecheck / test / build / e2e | **Not run**; лише структурна TS-перевірка змінених файлів зі stub-типами |
-| `python -m py_compile` змінених Python-файлів | Passed |
+| `ruff check` / `ruff format --check` (backend, scripts, api) | **Passed** |
+| `mypy --config-file backend/pyproject.toml backend/app` | **Passed**, 12 files |
+| `pytest backend/tests` з реальним PostgreSQL | **36 passed**, 1 deprecation warning |
+| `alembic upgrade head` → `0004_rls (head)`, `alembic check` | **Passed**; знайдено й виправлено bug у `0003` (FK до unique key, створеного пізніше) |
+| Synthetic seed на чистій БД | **Passed**: 6/6/3/2/3, readiness=True |
+| npm lint / typecheck / vitest / build | **Passed**; 10 tests, 3 files |
+| Vercel production `/api/v1/health/live` | **200** |
+| Vercel `/api/v1/health/ready` | **503** до підключення Supabase (очікувано) |
+| PostgreSQL 17 (Windows demo DB), e2e Playwright | **Not run** у цьому зрізі |
 
 Наступний крок: локально `alembic upgrade head`, `python -m app.seed_demo_clean`,
 повний набір перевірок з README; після цього оновити цю таблицю фактичними
