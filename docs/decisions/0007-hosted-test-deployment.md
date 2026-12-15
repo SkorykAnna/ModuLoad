@@ -18,6 +18,6 @@ SkorykAnna/ModuLoad, Vercel team ModuLoad, Supabase free project). Це тест
 - Secret `TMS_DATABASE_URL` вводить лише власниця (Vercel env / локальний env);
   не потрапляє в Git, логи чи чат.
 
-Обмеження: немає login throttling (stateless functions; потрібна окрема
-таблиця/сервіс), немає security audit. Доступ до стенду обмежує Vercel
+Login throttling — таблиця `login_throttle` (0005), бо functions stateless.
+Обмеження: немає security audit. Доступ до стенду обмежує Vercel
 Deployment Protection; без неї посилання не поширювати.
