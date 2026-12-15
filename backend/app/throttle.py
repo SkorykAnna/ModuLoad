@@ -53,11 +53,15 @@ def throttle_keys(username: str, address: str) -> dict[str, str]:
 
 
 def ensure_not_locked(session: Session, keys: dict[str, str], now: datetime) -> None:
-    locked = session.scalars(
-        select(LoginThrottle.locked_until).where(
-            LoginThrottle.key_hash.in_(keys.values()), LoginThrottle.locked_until > now
+    locked: list[datetime] = [
+        until
+        for until in session.scalars(
+            select(LoginThrottle.locked_until).where(
+                LoginThrottle.key_hash.in_(keys.values()), LoginThrottle.locked_until > now
+            )
         )
-    ).all()
+        if until is not None
+    ]
     if locked:
         minutes = max(1, int((max(locked) - now).total_seconds() // 60) + 1)
         raise ApiError(
