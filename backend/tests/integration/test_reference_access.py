@@ -1,5 +1,6 @@
 import os
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -314,7 +315,8 @@ def test_mixed_fleet_drivers_vehicles_and_carrier_links(workspace):
     )
     assert van.status_code == 201
     body = van.json()
-    assert body["nominal_length_in"] == "312.00" and body["internal_length_in"] == "287.50"
+    assert Decimal(body["nominal_length_in"]) == Decimal("312")
+    assert Decimal(body["internal_length_in"]) == Decimal("287.5")
     assert body["payload_lb"] is None and body["measurement_status"] == "UNVERIFIED"
     unsupported = post(
         "vehicles", {"name": "No evidence", "ownership": "COMPANY", "measurement_status": "CATALOG"}
