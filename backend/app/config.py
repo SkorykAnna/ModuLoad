@@ -100,12 +100,16 @@ class Settings(BaseSettings):
         hosts.update(os.environ.get(name, "") for name in VERCEL_HOST_VARIABLES)
         return {host.lower() for host in hosts if host}
 
-    def allowed_origins(self) -> frozenset[str]:
-        if not self.hosted:
-            return LOCAL_ORIGINS
-        return frozenset(f"https://{host}" for host in self.public_hosts())
-
     def allowed_hosts(self) -> list[str]:
         if not self.hosted:
             return ["localhost", "127.0.0.1", "[::1]"]
-        return sorted(self.public_hosts())
+        # Vercel routes only this project's deployment and alias hosts to the function.
+        return sorted({"*.vercel.app", *self.public_hosts()})
+
+    def origin_allowed(self, origin: str | None, host: str | None) -> bool:
+        if not origin:
+            return False
+        if not self.hosted:
+            return origin in LOCAL_ORIGINS
+        # Hosted: writes must come from the page served by this same host over https.
+        return bool(host) and origin == f"https://{host}"

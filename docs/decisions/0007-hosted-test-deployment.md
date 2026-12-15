@@ -6,8 +6,8 @@ SkorykAnna/ModuLoad, Vercel team ModuLoad, Supabase free project). Це тест
 
 - `TMS_DEPLOYMENT=local` (default) — без змін: тільки loopback `tms_demo`.
 - `TMS_DEPLOYMENT=hosted` — managed PostgreSQL з `?sslmode=require`;
-  Origin/Host беруться з `VERCEL_URL`, `VERCEL_BRANCH_URL`,
-  `VERCEL_PROJECT_PRODUCTION_URL` та `TMS_PUBLIC_ORIGINS` (тільки https);
+  Host: `*.vercel.app` (Vercel маршрутизує лише hosts цього проєкту) та
+  custom domains з `TMS_PUBLIC_ORIGINS`; write-запити — тільки same-origin https;
   session cookie `Secure`; statement_timeout 5 s на сесію.
 - Vercel: фронтенд — `frontend/dist`; API — Python function `api/index.py`,
   rewrite `/api/*`. Залежності — `requirements.txt` (з `requirements.lock`).

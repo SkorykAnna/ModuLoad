@@ -53,7 +53,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/api/openapi.json",
     )
     application.state.settings = config
-    allowed_origins = config.allowed_origins()
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
     application.include_router(auth_router)
     application.include_router(reference_router)
@@ -102,9 +101,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> Response:
         request.state.correlation_id = str(uuid4())
         response: Response
-        if (
-            request.method in {"POST", "PATCH", "PUT", "DELETE"}
-            and request.headers.get("origin") not in allowed_origins
+        if request.method in {"POST", "PATCH", "PUT", "DELETE"} and not config.origin_allowed(
+            request.headers.get("origin"), request.headers.get("host")
         ):
             response = await api_error(
                 request,

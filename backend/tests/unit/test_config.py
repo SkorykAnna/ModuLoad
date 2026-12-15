@@ -63,21 +63,17 @@ def test_hosted_mode_accepts_only_tls_managed_database(settings):
         Settings(_env_file=None, database_url=SecretStr(HOSTED_URL))
 
 
-def test_hosted_origins_come_from_deployment_hosts(settings, monkeypatch):
-    for name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("VERCEL_URL", "moduload-abc.vercel.app")
-    config = Settings(
-        _env_file=None, deployment="hosted", public_origins="https://tms.example.test"
-    )
-    assert config.allowed_origins() == {
-        "https://moduload-abc.vercel.app",
-        "https://tms.example.test",
-    }
-    assert "127.0.0.1" not in config.allowed_hosts()
-    assert Settings(_env_file=None).allowed_origins() == {
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-    }
+def test_hosted_writes_require_same_https_origin(settings):
+    hosted = Settings(_env_file=None, deployment="hosted")
+    host = "moduload-abc-modu-load.vercel.app"
+    assert hosted.origin_allowed(f"https://{host}", host)
+    assert not hosted.origin_allowed(f"http://{host}", host)
+    assert not hosted.origin_allowed("https://evil.vercel.app", host)
+    assert not hosted.origin_allowed(None, host)
+    assert "*.vercel.app" in hosted.allowed_hosts()
+    local = Settings(_env_file=None)
+    assert local.origin_allowed("http://127.0.0.1:5173", "127.0.0.1:8000")
+    assert not local.origin_allowed(f"https://{host}", host)
+    assert "*.vercel.app" not in local.allowed_hosts()
     with pytest.raises(ValidationError):
         Settings(_env_file=None, deployment="hosted", public_origins="http://insecure.test")
