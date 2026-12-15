@@ -23,6 +23,7 @@ from app.db.reference_models import (
 )
 from app.db.session import Database
 from app.errors import ApiError
+from app.permissions import can_write
 
 router = APIRouter(prefix="/api/v1", tags=["Reference data"])
 PartyRole = Literal["BROKER", "CUSTOMER", "SHIPPER", "RECEIVER", "CARRIER", "OPERATING_ENTITY"]
@@ -301,6 +302,8 @@ def save(
     request: Request,
     record_id: UUID | None = None,
 ) -> dict[str, object]:
+    if not can_write(principal.roles, kind):
+        raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change this directory.")
     fingerprint = hashlib.sha256(
         (
             request.method

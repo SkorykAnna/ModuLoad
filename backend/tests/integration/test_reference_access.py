@@ -21,7 +21,11 @@ from app.seed_demo_clean import demo_id, seed
 
 pytestmark = pytest.mark.postgres
 ORIGIN = {"Origin": "http://127.0.0.1:5173"}
-PASSWORDS = {"demo.admin": "Synthetic-test-admin-123", "demo.viewer": "Synthetic-test-viewer-123"}
+PASSWORDS = {
+    "demo.admin": "Synthetic-test-admin-123",
+    "demo.viewer": "Synthetic-test-viewer-123",
+    "demo.dispatcher": "Synthetic-test-dispatcher-123",
+}
 
 
 @pytest.fixture
@@ -259,7 +263,7 @@ def test_seed_is_repeatable_and_preserves_edits(workspace):
             == second
             == {
                 "parties": 6,
-                "locations": 6,
+                "locations": 8,
                 "equipment_profiles": 3,
                 "drivers": 2,
                 "vehicles": 3,
@@ -276,7 +280,7 @@ def test_mixed_fleet_drivers_vehicles_and_carrier_links(workspace):
     broker_id = str(demo_id("party:0"))
     assert client.get("/api/v1/references/summary").json() == {
         "parties": 6,
-        "locations": 6,
+        "locations": 8,
         "equipment-profiles": 3,
         "drivers": 2,
         "vehicles": 3,
@@ -357,3 +361,136 @@ def test_login_throttling_locks_username_after_repeated_failures(workspace):
     with session_factory() as session:
         keys = session.scalars(text("SELECT key_hash FROM login_throttle")).all()
     assert keys and all(len(key) == 64 and "demo" not in key for key in keys)
+
+
+def csrf_headers(client, username):
+    login(client, username)
+    token = client.get("/api/v1/auth/session").json()["csrf_token"]
+    return {**ORIGIN, "X-CSRF-Token": token}
+
+
+def test_dispatcher_writes_operational_directories_but_not_catalog_or_users(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    identity = client.get("/api/v1/auth/session").json()
+    assert identity["roles"] == ["DISPATCHER"]
+    assert identity["all_facilities"] is False
+    assert identity["facility_ids"] == [str(demo_id("facility:lombard"))]
+
+    def post(kind, payload):
+        return client.post(
+            f"/api/v1/references/{kind}",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json=payload,
+        )
+
+    assert post("drivers", {"name": "Dispatch driver", "ownership": "COMPANY"}).status_code == 201
+    catalog = post("equipment-profiles", {"name": "Dispatcher profile"})
+    assert catalog.status_code == 403 and catalog.json()["code"] == "ROLE_FORBIDDEN"
+    assert client.get("/api/v1/admin/users").json()["code"] == "ADMIN_REQUIRED"
+
+
+def test_admin_creates_scoped_user_who_must_change_password(workspace):
+    client, session_factory = workspace
+    headers = csrf_headers(client, "demo.admin")
+    detroit = str(demo_id("facility:detroit"))
+    bad_scope = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "username": "night.dispatch",
+            "roles": ["DISPATCHER"],
+            "all_facilities": False,
+            "facility_ids": [str(demo_id("location:0"))],
+        },
+    )
+    assert bad_scope.status_code == 422 and bad_scope.json()["code"] == "INVALID_FACILITY"
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "username": "Night.Dispatch",
+            "roles": ["DISPATCHER"],
+            "all_facilities": False,
+            "facility_ids": [detroit],
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    temporary = body["temporary_password"]
+    assert body["user"]["username"] == "night.dispatch"
+    assert body["user"]["facility_ids"] == [detroit]
+    assert body["user"]["password_change_required"] is True
+    with session_factory() as session:
+        stored = session.scalar(select(User).where(User.username == "night.dispatch"))
+        assert stored is not None and temporary not in stored.password_hash
+    duplicate = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={"username": "night.dispatch", "roles": ["READ_ONLY"]},
+    )
+    assert duplicate.status_code == 409
+
+    client.cookies.clear()
+    signed_in = client.post(
+        "/api/v1/auth/login",
+        json={"username": "night.dispatch", "password": temporary},
+        headers=ORIGIN,
+    )
+    assert signed_in.status_code == 200 and signed_in.json()["password_change_required"] is True
+    blocked = client.get("/api/v1/references/summary")
+    assert blocked.status_code == 403 and blocked.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
+    token = signed_in.json()["csrf_token"]
+    short = client.post(
+        "/api/v1/auth/password",
+        headers={**ORIGIN, "X-CSRF-Token": token},
+        json={"current_password": temporary, "new_password": "short"},
+    )
+    assert short.status_code == 422
+    changed = client.post(
+        "/api/v1/auth/password",
+        headers={**ORIGIN, "X-CSRF-Token": token},
+        json={"current_password": temporary, "new_password": "Night-dispatch-secret-1"},
+    )
+    assert changed.status_code == 200 and changed.json()["password_change_required"] is False
+    assert client.get("/api/v1/references/summary").status_code == 200
+
+
+def test_admin_guards_against_lockout_and_revokes_deactivated_sessions(workspace):
+    client, session_factory = workspace
+    headers = csrf_headers(client, "demo.admin")
+    admin_id = str(demo_id("demo.admin"))
+    viewer_id = str(demo_id("demo.viewer"))
+    self_demote = client.patch(
+        f"/api/v1/admin/users/{admin_id}",
+        headers=headers,
+        json={"roles": ["READ_ONLY"], "active": True},
+    )
+    assert self_demote.status_code == 409 and self_demote.json()["code"] == "SELF_LOCKOUT"
+    assert (
+        client.post(f"/api/v1/admin/users/{admin_id}/reset-password", headers=headers).status_code
+        == 409
+    )
+    listed = {user["username"]: user for user in client.get("/api/v1/admin/users").json()}
+    assert set(listed) == set(PASSWORDS)
+
+    viewer = TestClient(client.app, base_url="http://127.0.0.1")
+    viewer.cookies.update({})
+    login(viewer, "demo.viewer")
+    assert viewer.get("/api/v1/references/summary").status_code == 200
+    deactivated = client.patch(
+        f"/api/v1/admin/users/{viewer_id}",
+        headers=headers,
+        json={"roles": ["READ_ONLY"], "active": False},
+    )
+    assert deactivated.status_code == 200 and deactivated.json()["active"] is False
+    assert viewer.get("/api/v1/references/summary").status_code == 401
+    reset = client.post(f"/api/v1/admin/users/{viewer_id}/reset-password", headers=headers)
+    assert reset.status_code == 200 and len(reset.json()["temporary_password"]) >= 16
+    with session_factory() as session:
+        actions = session.scalars(
+            select(AuditEvent.action).where(
+                AuditEvent.entity_type == "user", AuditEvent.entity_id == demo_id("demo.viewer")
+            )
+        ).all()
+    assert sorted(actions) == ["RESET_PASSWORD", "UPDATE"]

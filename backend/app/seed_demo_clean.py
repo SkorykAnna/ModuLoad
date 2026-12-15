@@ -17,6 +17,7 @@ from app.db.reference_models import (
     EquipmentProfile,
     Location,
     Membership,
+    MembershipFacility,
     Party,
     User,
     Vehicle,
@@ -27,6 +28,9 @@ def demo_id(label: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"cubature:synthetic:{label}")
 
 
+DEMO_USERS = {"demo.admin": "ADMIN", "demo.viewer": "READ_ONLY", "demo.dispatcher": "DISPATCHER"}
+
+
 def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
     organization_id = demo_id("organization")
     if session.get(Organization, organization_id) is None:
@@ -34,7 +38,7 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
             Organization(id=organization_id, name="Cubature Demo", timezone="America/Chicago")
         )
         session.flush()
-    for username, role in (("demo.admin", "ADMIN"), ("demo.viewer", "READ_ONLY")):
+    for username, role in DEMO_USERS.items():
         user_id = demo_id(username)
         if session.get(User, user_id) is None:
             session.add(
@@ -44,7 +48,15 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
             )
             session.flush()
         if session.get(Membership, (user_id, organization_id)) is None:
-            session.add(Membership(user_id=user_id, organization_id=organization_id, roles=[role]))
+            session.add(
+                Membership(
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    roles=[role],
+                    # The demo dispatcher is limited to one warehouse to show facility scope.
+                    all_facilities=role != "DISPATCHER",
+                )
+            )
     for index, (name, roles) in enumerate(
         [
             ("Aster Freight Demo", ["BROKER"]),
@@ -92,6 +104,38 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
                     origin="DEMO_SYNTHETIC",
                 )
             )
+    for label, name, city, state, timezone in (
+        ("facility:lombard", "Lombard demo warehouse", "Lombard", "IL", "America/Chicago"),
+        ("facility:detroit", "Detroit demo cross-dock", "Detroit", "MI", "America/Detroit"),
+    ):
+        key = demo_id(label)
+        if session.get(Location, key) is None:
+            session.add(
+                Location(
+                    id=key,
+                    organization_id=organization_id,
+                    name=name,
+                    kind="FACILITY",
+                    city=city,
+                    state=state,
+                    timezone=timezone,
+                    notes="Synthetic demo facility; no real address.",
+                    origin="DEMO_SYNTHETIC",
+                )
+            )
+    session.flush()
+    dispatcher = demo_id("demo.dispatcher")
+    if (
+        session.get(MembershipFacility, (dispatcher, organization_id, demo_id("facility:lombard")))
+        is None
+    ):
+        session.add(
+            MembershipFacility(
+                user_id=dispatcher,
+                organization_id=organization_id,
+                location_id=demo_id("facility:lombard"),
+            )
+        )
     unknown = "Synthetic demo. Actual dimensions and capacities are unknown."
     for label, name, category, nominal in (
         ("equipment:52ft", "DEMO_52FT", "TRAILER", 624),
@@ -176,19 +220,19 @@ def main() -> None:
     credentials: Path = PROJECT_ROOT / ".local/demo-accounts.json"
     try:
         with Session(engine) as session, session.begin():
-            if credentials.exists():
-                passwords = json.loads(credentials.read_text(encoding="utf-8"))
-            else:
-                if session.get(User, demo_id("demo.admin")) is not None:
+            passwords: dict[str, str] = (
+                json.loads(credentials.read_text(encoding="utf-8")) if credentials.exists() else {}
+            )
+            missing = [name for name in DEMO_USERS if name not in passwords]
+            for name in missing:
+                if session.get(User, demo_id(name)) is not None:
                     raise SystemExit(
-                        "Credentials file missing for existing demo users; passwords left unchanged"
+                        f"Credentials missing for existing demo user {name}; passwords unchanged"
                     )
-                passwords = {
-                    name: secrets.token_urlsafe(18) for name in ("demo.admin", "demo.viewer")
-                }
+                passwords[name] = secrets.token_urlsafe(18)
+            if missing:
                 credentials.parent.mkdir(parents=True, exist_ok=True)
-                with credentials.open("x", encoding="utf-8") as output:
-                    json.dump(passwords, output, indent=2)
+                credentials.write_text(json.dumps(passwords, indent=2), encoding="utf-8")
             counts = seed(session, passwords)
         print(json.dumps({"origin": "DEMO_SYNTHETIC", "counts": counts}))
         print("Local credentials: .local/demo-accounts.json (ignored). Existing edits preserved.")

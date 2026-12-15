@@ -31,6 +31,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(100), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    password_change_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -43,10 +44,34 @@ class Membership(Base):
         ForeignKey("organizations.id", ondelete="RESTRICT"), primary_key=True
     )
     roles: Mapped[list[str]] = mapped_column(JSONB)
+    # True: every facility of the organization; False: only rows in membership_facilities.
+    all_facilities: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     __table_args__ = (
         CheckConstraint(
             "jsonb_typeof(roles) = 'array' AND jsonb_array_length(roles) > 0",
             name="roles_nonempty",
+        ),
+        CheckConstraint(
+            'roles <@ \'["ADMIN", "DISPATCHER", "READ_ONLY"]\'::jsonb', name="roles_known"
+        ),
+    )
+
+
+class MembershipFacility(Base):
+    __tablename__ = "membership_facilities"
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+    organization_id: Mapped[UUID] = mapped_column(primary_key=True)
+    location_id: Mapped[UUID] = mapped_column(primary_key=True)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "organization_id"],
+            ["memberships.user_id", "memberships.organization_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "location_id"],
+            ["locations.organization_id", "locations.id"],
+            ondelete="RESTRICT",
         ),
     )
 
@@ -115,6 +140,7 @@ class Location(ReferenceRecord):
     state: Mapped[str | None] = mapped_column(String(2))
     timezone: Mapped[str | None] = mapped_column(String(64))
     __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("kind IN ('CITY', 'FACILITY', 'UNRESOLVED')", name="valid_kind"),

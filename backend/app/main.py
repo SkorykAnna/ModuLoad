@@ -15,6 +15,7 @@ from app.config import Settings
 from app.db.health import build_engine, check_database
 from app.errors import ApiError
 from app.references import router as reference_router
+from app.users import router as users_router
 
 
 class HealthResponse(BaseModel):
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
     application.include_router(auth_router)
     application.include_router(reference_router)
+    application.include_router(users_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:

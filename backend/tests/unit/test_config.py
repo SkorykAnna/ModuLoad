@@ -77,3 +77,18 @@ def test_hosted_writes_require_same_https_origin(settings):
     assert "*.vercel.app" not in local.allowed_hosts()
     with pytest.raises(ValidationError):
         Settings(_env_file=None, deployment="hosted", public_origins="http://insecure.test")
+
+
+def test_role_permissions_and_facility_scope():
+    from uuid import uuid4
+
+    from app.permissions import can_write, facility_allowed
+
+    assert can_write(("ADMIN",), "equipment-profiles")
+    assert can_write(("DISPATCHER",), "vehicles")
+    assert not can_write(("DISPATCHER",), "equipment-profiles")
+    assert not can_write(("READ_ONLY",), "parties")
+    allowed, other = uuid4(), uuid4()
+    assert facility_allowed(True, (), other)
+    assert facility_allowed(False, (allowed,), allowed)
+    assert not facility_allowed(False, (allowed,), other)

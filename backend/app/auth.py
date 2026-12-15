@@ -1,6 +1,6 @@
 import hashlib
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
@@ -9,12 +9,13 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db.models import Organization
-from app.db.reference_models import AuthSession, Membership, User
+from app.db.reference_models import AuthSession, Membership, MembershipFacility, User
 from app.db.session import Database
 from app.errors import ApiError
+from app.permissions import is_admin
 from app.throttle import (
     clear_user,
     client_address,
@@ -48,6 +49,14 @@ class Identity(BaseModel):
     organization_name: str
     roles: list[str]
     csrf_token: str
+    all_facilities: bool
+    facility_ids: list[UUID]
+    password_change_required: bool
+
+
+class PasswordChangeInput(BaseModel):
+    current_password: SecretStr = Field(min_length=1, max_length=1024)
+    new_password: SecretStr = Field(min_length=12, max_length=1024)
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,22 @@ class Principal:
     roles: tuple[str, ...]
     session_hash: str
     csrf_token: str
+    all_facilities: bool = True
+    facility_ids: tuple[UUID, ...] = ()
+    password_change_required: bool = False
+
+
+def facility_ids_for(session: Database, user_id: UUID, organization_id: UUID) -> tuple[UUID, ...]:
+    return tuple(
+        session.scalars(
+            select(MembershipFacility.location_id)
+            .where(
+                MembershipFacility.user_id == user_id,
+                MembershipFacility.organization_id == organization_id,
+            )
+            .order_by(MembershipFacility.location_id)
+        )
+    )
 
 
 def authenticated(request: Request, session: Database) -> Principal:
@@ -89,10 +114,24 @@ def authenticated(request: Request, session: Database) -> Principal:
         tuple(membership.roles),
         auth_session.token_hash,
         auth_session.csrf_token,
+        membership.all_facilities,
+        ()
+        if membership.all_facilities
+        else facility_ids_for(session, user.id, membership.organization_id),
+        user.password_change_required,
     )
 
 
-CurrentUser = Annotated[Principal, Depends(authenticated)]
+SignedIn = Annotated[Principal, Depends(authenticated)]
+
+
+def active_user(principal: SignedIn) -> Principal:
+    if principal.password_change_required:
+        raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "Set a new password before continuing.")
+    return principal
+
+
+CurrentUser = Annotated[Principal, Depends(active_user)]
 
 
 def verify_csrf(request: Request, principal: Principal) -> None:
@@ -102,12 +141,27 @@ def verify_csrf(request: Request, principal: Principal) -> None:
 
 def writer(request: Request, principal: CurrentUser) -> Principal:
     verify_csrf(request, principal)
-    if "ADMIN" not in principal.roles:
+    if not {"ADMIN", "DISPATCHER"} & set(principal.roles):
         raise ApiError(403, "READ_ONLY", "Your role can view reference data but cannot change it.")
     return principal
 
 
 Writer = Annotated[Principal, Depends(writer)]
+
+
+def admin_reader(principal: CurrentUser) -> Principal:
+    if not is_admin(principal.roles):
+        raise ApiError(403, "ADMIN_REQUIRED", "Only administrators can manage users.")
+    return principal
+
+
+def admin_writer(request: Request, principal: CurrentUser) -> Principal:
+    verify_csrf(request, principal)
+    return admin_reader(principal)
+
+
+AdminReader = Annotated[Principal, Depends(admin_reader)]
+AdminWriter = Annotated[Principal, Depends(admin_writer)]
 
 
 def identity(principal: Principal, session: Database) -> Identity:
@@ -120,6 +174,9 @@ def identity(principal: Principal, session: Database) -> Identity:
         organization_name=organization.name,
         roles=list(principal.roles),
         csrf_token=principal.csrf_token,
+        all_facilities=principal.all_facilities,
+        facility_ids=list(principal.facility_ids),
+        password_change_required=principal.password_change_required,
     )
 
 
@@ -164,6 +221,11 @@ def login(payload: LoginInput, request: Request, response: Response, session: Da
         tuple(membership.roles),
         stored.token_hash,
         csrf,
+        membership.all_facilities,
+        ()
+        if membership.all_facilities
+        else facility_ids_for(session, user.id, membership.organization_id),
+        user.password_change_required,
     )
     result = identity(principal, session)
     session.commit()
@@ -180,12 +242,46 @@ def login(payload: LoginInput, request: Request, response: Response, session: Da
 
 
 @router.get("/session", response_model=Identity)
-def current(principal: CurrentUser, session: Database) -> Identity:
+def current(principal: SignedIn, session: Database) -> Identity:
     return identity(principal, session)
 
 
+@router.post("/password", response_model=Identity)
+def change_password(
+    payload: PasswordChangeInput, request: Request, principal: SignedIn, session: Database
+) -> Identity:
+    verify_csrf(request, principal)
+    user = session.get(User, principal.user_id)
+    if user is None:
+        raise ApiError(401, "AUTH_REQUIRED", "Sign in to continue.")
+    try:
+        PASSWORDS.verify(user.password_hash, payload.current_password.get_secret_value())
+    except VerificationError:
+        raise ApiError(403, "INVALID_CREDENTIALS", "Current password is incorrect.") from None
+    new = payload.new_password.get_secret_value()
+    if new == payload.current_password.get_secret_value():
+        raise ApiError(
+            422, "PASSWORD_UNCHANGED", "Choose a password different from the current one."
+        )
+    user.password_hash = PASSWORDS.hash(new)
+    user.password_change_required = False
+    # Other sessions of this user end; the current one continues.
+    session.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == user.id,
+            AuthSession.token_hash != principal.session_hash,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    result = identity(replace(principal, password_change_required=False), session)
+    session.commit()
+    return result
+
+
 @router.post("/logout", status_code=204)
-def logout(request: Request, response: Response, principal: CurrentUser, session: Database) -> None:
+def logout(request: Request, response: Response, principal: SignedIn, session: Database) -> None:
     verify_csrf(request, principal)
     stored = session.get(AuthSession, principal.session_hash)
     if stored is not None:
