@@ -8,8 +8,8 @@ ROLES: tuple[Role, ...] = ("ADMIN", "DISPATCHER", "READ_ONLY")
 REFERENCE_KINDS = frozenset({"parties", "locations", "equipment-profiles", "drivers", "vehicles"})
 # Equipment profiles are fleet catalog definitions; only administrators maintain them.
 WRITE_ACCESS: dict[str, frozenset[str]] = {
-    "ADMIN": REFERENCE_KINDS,
-    "DISPATCHER": frozenset({"parties", "locations", "drivers", "vehicles"}),
+    "ADMIN": REFERENCE_KINDS | {"shipments"},
+    "DISPATCHER": frozenset({"parties", "locations", "drivers", "vehicles", "shipments"}),
     "READ_ONLY": frozenset(),
 }
 

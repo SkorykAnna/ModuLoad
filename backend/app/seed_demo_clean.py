@@ -22,6 +22,8 @@ from app.db.reference_models import (
     User,
     Vehicle,
 )
+from app.db.shipment_models import Shipment
+from app.seed_shipments import seed_shipments
 
 
 def demo_id(label: str) -> UUID:
@@ -203,12 +205,13 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
                 )
             )
     session.flush()
+    seed_shipments(session, organization_id, demo_id("demo.admin"))
     return {
         model.__tablename__: session.scalar(
             select(func.count()).select_from(model).where(model.organization_id == organization_id)
         )
         or 0
-        for model in (Party, Location, EquipmentProfile, Driver, Vehicle)
+        for model in (Party, Location, EquipmentProfile, Driver, Vehicle, Shipment)
     }
 
 

@@ -494,3 +494,170 @@ def test_admin_guards_against_lockout_and_revokes_deactivated_sessions(workspace
             )
         ).all()
     assert sorted(actions) == ["RESET_PASSWORD", "UPDATE"]
+
+
+def shipment_payload(**overrides):
+    chicago, detroit = str(demo_id("location:1")), str(demo_id("facility:detroit"))
+    lombard = str(demo_id("facility:lombard"))
+    payload = {
+        "service_type": "DIRECT_PARTIAL",
+        "booking_party_id": str(demo_id("party:0")),
+        "references": [
+            {
+                "ref_type": "BROKER_LOAD",
+                "raw_value": "Load 77-410",
+                "issuer_party_id": str(demo_id("party:0")),
+            },
+            {"ref_type": "PO", "raw_value": "po#9001"},
+        ],
+        "stops": [
+            {
+                "stop_type": "PICKUP",
+                "location_id": chicago,
+                "appointment": {
+                    "kind": "WINDOW",
+                    "local_start": "2027-02-01T08:00",
+                    "local_end": "2027-02-01T12:00",
+                    "timezone": "America/Chicago",
+                },
+            },
+            {
+                "stop_type": "PICKUP",
+                "location_id": lombard,
+                "appointment": {
+                    "kind": "EXACT",
+                    "local_start": "2027-02-01T14:00",
+                    "timezone": "America/Chicago",
+                },
+            },
+            {
+                "stop_type": "DELIVERY",
+                "location_id": detroit,
+                "appointment": {
+                    "kind": "BY",
+                    "local_end": "2027-02-02T10:00",
+                    "timezone": "America/Detroit",
+                },
+            },
+        ],
+        "cargo_lines": [
+            {
+                "pickup_stop": 0,
+                "delivery_stop": 2,
+                "commodity": "Food",
+                "quantity": "4",
+                "pallets": "4",
+            },
+            {
+                "pickup_stop": 1,
+                "delivery_stop": 2,
+                "commodity": "Paper",
+                "quantity": "6",
+                "pallets": "6",
+            },
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def send(client, method, path, headers, payload=None):
+    return client.request(
+        method, path, headers={**headers, "Idempotency-Key": str(uuid4())}, json=payload
+    )
+
+
+def test_multi_pickup_shipment_search_and_appointment_revisions(workspace):
+    client, session_factory = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    created = send(client, "POST", "/api/v1/shipments", headers, shipment_payload())
+    assert created.status_code == 201, created.text
+    body = created.json()
+    # T01: two pickups are stops of one shipment, not two shipments.
+    assert [stop["stop_type"] for stop in body["stops"]] == ["PICKUP", "PICKUP", "DELIVERY"]
+    assert body["internal_ref"].startswith("CB-") and body["status"] == "DRAFT"
+    assert body["readiness"] == []
+    window = body["stops"][0]["appointment"]
+    assert window["utc_start"].startswith("2027-02-01T14:00") and window["revision"] == 1
+    for query in ("load77410", "PO-9001", body["internal_ref"]):
+        found = client.get("/api/v1/shipments", params={"q": query}).json()
+        assert [item["id"] for item in found["items"]] == [body["id"]], query
+        assert found["items"][0]["pickups"] == 2
+
+    changed = shipment_payload(version=body["version"])
+    for index, stop in enumerate(changed["stops"]):
+        stop["id"] = body["stops"][index]["id"]
+    changed["stops"][0]["appointment"] = {
+        "kind": "WINDOW",
+        "local_start": "2027-02-01T09:00",
+        "local_end": "2027-02-01T13:00",
+        "timezone": "America/Chicago",
+        "reason": "Shipper moved the window",
+    }
+    updated = send(client, "PUT", f"/api/v1/shipments/{body['id']}", headers, changed)
+    assert updated.status_code == 200, updated.text
+    stop_id = body["stops"][0]["id"]
+    assert updated.json()["stops"][0]["id"] == stop_id
+    history = client.get(f"/api/v1/shipments/{body['id']}/stops/{stop_id}/appointments").json()
+    assert [(row["revision"], row["active"]) for row in history] == [(1, False), (2, True)]
+    assert history[0]["local_start"] == "2027-02-01T08:00:00"
+    stale = send(client, "PUT", f"/api/v1/shipments/{body['id']}", headers, changed)
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_VERSION"
+
+    duplicate = send(client, "POST", "/api/v1/shipments", headers, shipment_payload())
+    assert duplicate.status_code == 201
+    dupes = duplicate.json()["possible_duplicates"]
+    assert {row["internal_ref"] for row in dupes} == {body["internal_ref"]}
+
+    booked = send(
+        client,
+        "POST",
+        f"/api/v1/shipments/{body['id']}/status",
+        headers,
+        {"status": "BOOKED", "version": updated.json()["version"]},
+    )
+    assert booked.status_code == 200 and booked.json()["status"] == "BOOKED"
+    clone = send(client, "POST", f"/api/v1/shipments/{body['id']}/clone", headers)
+    assert clone.status_code == 201
+    assert clone.json()["references"] == [] and len(clone.json()["stops"]) == 3
+    assert clone.json()["internal_ref"] != body["internal_ref"]
+
+
+def test_shipment_validation_readiness_and_roles(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.admin")
+    backwards = shipment_payload()
+    backwards["cargo_lines"] = [{"pickup_stop": 2, "delivery_stop": 0}]
+    assert send(client, "POST", "/api/v1/shipments", headers, backwards).status_code == 422
+    ambiguous = shipment_payload()
+    ambiguous["stops"][1]["appointment"] = {
+        "kind": "EXACT",
+        "local_start": "2027-11-07T01:30",
+        "timezone": "America/Chicago",
+    }
+    rejected = send(client, "POST", "/api/v1/shipments", headers, ambiguous)
+    assert rejected.status_code == 422 and rejected.json()["code"] == "AMBIGUOUS_LOCAL_TIME"
+    missing_time = shipment_payload()
+    missing_time["stops"][2]["appointment"] = {"kind": "BY", "timezone": "America/Detroit"}
+    assert send(client, "POST", "/api/v1/shipments", headers, missing_time).status_code == 422
+
+    draft = shipment_payload(references=[], booking_party_id=None)
+    draft["stops"][2] = {"stop_type": "DELIVERY", "unresolved_location": "Somewhere near Toledo"}
+    created = send(client, "POST", "/api/v1/shipments", headers, draft)
+    assert created.status_code == 201
+    issues = " ".join(created.json()["readiness"])
+    assert "booking party" in issues and "reference" in issues and "resolve the location" in issues
+    refused = send(
+        client,
+        "POST",
+        f"/api/v1/shipments/{created.json()['id']}/status",
+        headers,
+        {"status": "BOOKED", "version": 1},
+    )
+    assert refused.status_code == 422 and refused.json()["code"] == "NOT_READY"
+
+    client.cookies.clear()
+    viewer = csrf_headers(client, "demo.viewer")
+    assert client.get("/api/v1/shipments").json()["total"] >= 3
+    forbidden = send(client, "POST", "/api/v1/shipments", viewer, shipment_payload())
+    assert forbidden.status_code == 403
