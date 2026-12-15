@@ -1,0 +1,64 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kind } from '../api/client';
+import { HealthPanel } from '../components/HealthPanel';
+import { ReferencePage } from '../components/ReferencePage';
+import { labels, navigate, useRoute } from './navigation';
+
+function Overview() {
+  const [counts, setCounts] = useState<Record<Kind, number> | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    request<Record<Kind, number>>('/references/summary', { signal: controller.signal }).then(setCounts).catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); });
+    return () => controller.abort();
+  }, []);
+  return <>
+    <p className="eyebrow">Your local workspace</p><h1>Welcome to Cubature</h1>
+    <p className="intro">Start with the people, places, and equipment behind your freight operations.</p>
+    <div className="notice"><strong>Your reference workspace is ready to explore.</strong><p>Open a directory, add a record, or edit demo data. Changes are saved in your local database. Shipment and inventory workflows are still planned.</p></div>
+    {error && <p role="alert" className="error-banner">{error}</p>}
+    <div className="directory-cards">{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button className="directory-card" key={kind} onClick={() => navigate(kind)}><span>{label}</span><strong>{counts ? counts[kind] : '...'}</strong><small>Active records</small><span className="card-link">Open directory &rarr;</span></button>)}</div>
+    <HealthPanel />
+    <section className="flow-section"><p className="eyebrow">Next operational milestones</p><h2>Shipments, physical cargo, and trips stay distinct.</h2><p className="flow-note">Reference records do not create pickups, warehouse inventory, allocations, or deliveries. The next phases will connect these workflows with verified physical events.</p></section>
+  </>;
+}
+
+export function App() {
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [username, setUsername] = useState('demo.admin');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const route = useRoute();
+  useEffect(() => {
+    const controller = new AbortController();
+    request<Identity>('/auth/session', { signal: controller.signal }).then(setIdentity).catch(problem => {
+      if (!controller.signal.aborted && !(problem instanceof ApiError && problem.status === 401)) setError(errorMessage(problem));
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+  async function signIn(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError('');
+    try { setIdentity(await request<Identity>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })); setPassword(''); }
+    catch (problem) { setError(errorMessage(problem)); }
+    finally { setBusy(false); }
+  }
+  async function signOut() {
+    if (!identity) return;
+    setBusy(true); setError('');
+    try { await request<void>('/auth/logout', { method: 'POST', headers: actionHeaders(identity) }); setIdentity(null); }
+    catch (problem) { if (problem instanceof ApiError && problem.status === 401) setIdentity(null); else setError(errorMessage(problem)); }
+    finally { setBusy(false); }
+  }
+  if (loading) return <div className="login-page"><p role="status">Opening Cubature...</p></div>;
+  if (!identity) return <div className="login-page"><section className="login-card"><div className="brand login-brand"><span className="brand-mark">C</span><div>Cubature<span className="brand-subtitle">Transportation management</span></div></div><span className="demo-badge">LOCAL DEMO</span><h1>Sign in to your workspace</h1><p className="intro">Explore the local demo with the account provided for this workspace.</p>
+    <form onSubmit={signIn}>{error && <p role="alert" className="error-banner">{error}</p>}<label>Username<input value={username} autoComplete="username" required onChange={event => setUsername(event.target.value)} /></label><label>Password<input type="password" value={password} autoComplete="current-password" required onChange={event => setPassword(event.target.value)} /></label><button className="primary" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button></form><p className="field-help">Admin can add and edit reference data. Read-only can browse it. All initial records are synthetic.</p></section></div>;
+  return <div className="app-layout">
+    <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
+    <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true">C</span><div>Cubature<span className="brand-subtitle">Transportation management</span></div></div>
+      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Shipments', 'Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
+    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {identity.roles.includes('ADMIN') ? 'Admin' : 'Read-only'}</span></div><div className="topbar-actions"><strong className="demo-badge">LOCAL DEMO</strong><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
+      <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{route.page === 'overview' ? <Overview /> : <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />}<footer>Cubature &middot; Local reference-data demo &middot; No external integrations</footer></main></div>
+  </div>;
+}

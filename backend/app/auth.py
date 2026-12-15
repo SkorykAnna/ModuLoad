@@ -1,0 +1,180 @@
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+from uuid import UUID
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import select
+
+from app.db.models import Organization
+from app.db.reference_models import AuthSession, Membership, User
+from app.db.session import Database
+from app.errors import ApiError
+
+router = APIRouter(prefix="/api/v1/auth", tags=["Local authentication"])
+PASSWORDS = PasswordHasher()
+COOKIE = "cubature_session"
+ALLOWED_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
+SESSION_HOURS = 8
+# Equal-cost verification for a nonexistent username; never an actual account password.
+DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
+
+
+def token_hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class LoginInput(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: SecretStr = Field(min_length=1, max_length=1024)
+    organization_id: UUID | None = None
+
+
+class Identity(BaseModel):
+    username: str
+    organization_id: UUID
+    organization_name: str
+    roles: list[str]
+    csrf_token: str
+
+
+@dataclass(frozen=True)
+class Principal:
+    user_id: UUID
+    organization_id: UUID
+    username: str
+    roles: tuple[str, ...]
+    session_hash: str
+    csrf_token: str
+
+
+def authenticated(request: Request, session: Database) -> Principal:
+    cookie = request.cookies.get(COOKIE)
+    if not cookie or len(cookie) > 200:
+        raise ApiError(401, "AUTH_REQUIRED", "Sign in to continue.")
+    row = session.execute(
+        select(AuthSession, User, Membership)
+        .join(User, User.id == AuthSession.user_id)
+        .join(
+            Membership,
+            (Membership.user_id == AuthSession.user_id)
+            & (Membership.organization_id == AuthSession.organization_id),
+        )
+        .where(
+            AuthSession.token_hash == token_hash(cookie),
+            AuthSession.revoked_at.is_(None),
+            AuthSession.expires_at > datetime.now(UTC),
+            User.active.is_(True),
+        )
+    ).first()
+    if row is None:
+        raise ApiError(401, "AUTH_REQUIRED", "Your session expired. Sign in again.")
+    auth_session, user, membership = row
+    return Principal(
+        user.id,
+        membership.organization_id,
+        user.username,
+        tuple(membership.roles),
+        auth_session.token_hash,
+        auth_session.csrf_token,
+    )
+
+
+CurrentUser = Annotated[Principal, Depends(authenticated)]
+
+
+def verify_csrf(request: Request, principal: Principal) -> None:
+    if not secrets.compare_digest(request.headers.get("X-CSRF-Token", ""), principal.csrf_token):
+        raise ApiError(403, "CSRF_REQUIRED", "Refresh the page and retry your change.")
+
+
+def writer(request: Request, principal: CurrentUser) -> Principal:
+    verify_csrf(request, principal)
+    if "ADMIN" not in principal.roles:
+        raise ApiError(403, "READ_ONLY", "Your role can view reference data but cannot change it.")
+    return principal
+
+
+Writer = Annotated[Principal, Depends(writer)]
+
+
+def identity(principal: Principal, session: Database) -> Identity:
+    organization = session.get(Organization, principal.organization_id)
+    if organization is None:
+        raise ApiError(401, "AUTH_REQUIRED", "Organization access is unavailable.")
+    return Identity(
+        username=principal.username,
+        organization_id=organization.id,
+        organization_name=organization.name,
+        roles=list(principal.roles),
+        csrf_token=principal.csrf_token,
+    )
+
+
+@router.post("/login", response_model=Identity)
+def login(payload: LoginInput, response: Response, session: Database) -> Identity:
+    user = session.scalar(select(User).where(User.username == payload.username.strip().lower()))
+    try:
+        PASSWORDS.verify(
+            user.password_hash if user else DUMMY_HASH, payload.password.get_secret_value()
+        )
+    except VerificationError:
+        raise ApiError(401, "INVALID_CREDENTIALS", "Username or password is incorrect.") from None
+    if user is None or not user.active:
+        raise ApiError(401, "INVALID_CREDENTIALS", "Username or password is incorrect.")
+    query = select(Membership).where(Membership.user_id == user.id)
+    if payload.organization_id is not None:
+        query = query.where(Membership.organization_id == payload.organization_id)
+    memberships = list(session.scalars(query))
+    if len(memberships) != 1:
+        raise ApiError(403, "ORGANIZATION_REQUIRED", "Choose an organization you can access.")
+    membership = memberships[0]
+    token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    stored = AuthSession(
+        token_hash=token_hash(token),
+        user_id=user.id,
+        organization_id=membership.organization_id,
+        csrf_token=csrf,
+        expires_at=datetime.now(UTC) + timedelta(hours=SESSION_HOURS),
+    )
+    session.add(stored)
+    principal = Principal(
+        user.id,
+        membership.organization_id,
+        user.username,
+        tuple(membership.roles),
+        stored.token_hash,
+        csrf,
+    )
+    result = identity(principal, session)
+    session.commit()
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,
+        samesite="strict",
+        secure=False,
+        path="/api/v1",
+    )
+    return result
+
+
+@router.get("/session", response_model=Identity)
+def current(principal: CurrentUser, session: Database) -> Identity:
+    return identity(principal, session)
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response, principal: CurrentUser, session: Database) -> None:
+    verify_csrf(request, principal)
+    stored = session.get(AuthSession, principal.session_hash)
+    if stored is not None:
+        stored.revoked_at = datetime.now(UTC)
+    session.commit()
+    response.delete_cookie(COOKIE, path="/api/v1", httponly=True, samesite="strict")

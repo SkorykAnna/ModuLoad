@@ -1,0 +1,554 @@
+import hashlib
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import func, select, update
+
+from app.auth import CurrentUser, Writer
+from app.db.reference_models import (
+    AuditEvent,
+    CommandReceipt,
+    Driver,
+    EquipmentProfile,
+    Location,
+    Party,
+    ReferenceRecord,
+    Vehicle,
+)
+from app.db.session import Database
+from app.errors import ApiError
+
+router = APIRouter(prefix="/api/v1", tags=["Reference data"])
+PartyRole = Literal["BROKER", "CUSTOMER", "SHIPPER", "RECEIVER", "CARRIER", "OPERATING_ENTITY"]
+US_STATES = set(
+    (
+        "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT "
+        "NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC"
+    ).split()
+)
+
+
+class ReferenceInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+    active: bool = True
+
+    @field_validator("notes")
+    @classmethod
+    def empty_notes(cls, value: str | None) -> str | None:
+        return value or None
+
+
+class PartyInput(ReferenceInput):
+    roles: list[PartyRole] = Field(min_length=1, max_length=6)
+
+    @field_validator("roles")
+    @classmethod
+    def unique_roles(cls, value: list[PartyRole]) -> list[PartyRole]:
+        return sorted(set(value))
+
+
+class LocationInput(ReferenceInput):
+    kind: Literal["CITY", "FACILITY", "UNRESOLVED"]
+    city: str | None = Field(default=None, max_length=100)
+    state: str | None = None
+    timezone: str | None = None
+
+    @field_validator("city")
+    @classmethod
+    def empty_city(cls, value: str | None) -> str | None:
+        return value or None
+
+    @field_validator("state")
+    @classmethod
+    def valid_state(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if value.upper() not in US_STATES:
+            raise ValueError("Use a US state abbreviation or leave unknown")
+        return value.upper()
+
+    @field_validator("timezone")
+    @classmethod
+    def valid_timezone(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Use an IANA timezone or leave unknown") from None
+        return value
+
+
+Measure = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+
+
+class EquipmentInput(ReferenceInput):
+    category: Literal[
+        "UNKNOWN", "TRAILER", "TRACTOR", "STRAIGHT_TRUCK", "SMALL_STRAIGHT", "SPRINTER", "CARGO_VAN"
+    ] = "UNKNOWN"
+    nominal_length_in: Measure | None = None
+    internal_length_in: Measure | None = None
+    internal_width_in: Measure | None = None
+    internal_height_in: Measure | None = None
+    door_width_in: Measure | None = None
+    door_height_in: Measure | None = None
+    wheel_well_width_in: Measure | None = None
+    floor_spots: Measure | None = None
+    payload_lb: Measure | None = None
+    gvwr_lb: Measure | None = None
+    gcwr_lb: Measure | None = None
+    measurement_status: Literal["UNVERIFIED", "CATALOG", "UNIT_CONFIRMED"] = "UNVERIFIED"
+    measurement_source: str | None = Field(default=None, max_length=1000)
+    reviewed_on: date | None = None
+
+    @field_validator("measurement_source")
+    @classmethod
+    def empty_source(cls, value: str | None) -> str | None:
+        return value or None
+
+    @model_validator(mode="after")
+    def evidence_required(self) -> "EquipmentInput":
+        if self.measurement_status != "UNVERIFIED" and (
+            not self.measurement_source or not self.reviewed_on
+        ):
+            raise ValueError("Catalog or confirmed measurements require a source and review date")
+        return self
+
+
+class DriverInput(ReferenceInput):
+    ownership: Literal["COMPANY", "CONTRACTED"]
+    carrier_party_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def carrier_required(self) -> "DriverInput":
+        if self.ownership == "CONTRACTED" and self.carrier_party_id is None:
+            raise ValueError("Select a carrier for a contracted resource")
+        return self
+
+
+class VehicleInput(EquipmentInput, DriverInput):
+    profile_id: UUID | None = None
+
+
+class ReferenceOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+    notes: str | None
+    active: bool
+    origin: str
+    version: int
+    updated_at: datetime
+
+
+class PartyOutput(ReferenceOutput, PartyInput):
+    pass
+
+
+class LocationOutput(ReferenceOutput, LocationInput):
+    pass
+
+
+class EquipmentOutput(ReferenceOutput, EquipmentInput):
+    pass
+
+
+class DriverOutput(ReferenceOutput, DriverInput):
+    pass
+
+
+class VehicleOutput(ReferenceOutput, VehicleInput):
+    pass
+
+
+class PartyUpdate(PartyInput):
+    version: int = Field(ge=1)
+
+
+class LocationUpdate(LocationInput):
+    version: int = Field(ge=1)
+
+
+class EquipmentUpdate(EquipmentInput):
+    version: int = Field(ge=1)
+
+
+class DriverUpdate(DriverInput):
+    version: int = Field(ge=1)
+
+
+class VehicleUpdate(VehicleInput):
+    version: int = Field(ge=1)
+
+
+MODELS: dict[str, type[ReferenceRecord]] = {
+    "parties": Party,
+    "locations": Location,
+    "equipment-profiles": EquipmentProfile,
+    "drivers": Driver,
+    "vehicles": Vehicle,
+}
+OUTPUTS: dict[str, type[ReferenceOutput]] = {
+    "parties": PartyOutput,
+    "locations": LocationOutput,
+    "equipment-profiles": EquipmentOutput,
+    "drivers": DriverOutput,
+    "vehicles": VehicleOutput,
+}
+Kind = Literal["parties", "locations", "equipment-profiles", "drivers", "vehicles"]
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+@router.get("/resource-options/{kind}")
+def resource_options(
+    kind: Literal["carriers", "equipment-profiles"],
+    principal: CurrentUser,
+    session: Database,
+    q: str = Query(default="", max_length=200),
+    selected_id: UUID | None = None,
+) -> dict[str, object]:
+    model = Party if kind == "carriers" else EquipmentProfile
+    conditions = [model.organization_id == principal.organization_id, model.active.is_(True)]
+    if kind == "carriers":
+        conditions.append(Party.roles.contains(["CARRIER"]))
+    if q.strip():
+        conditions.append(model.name.icontains(q.strip(), autoescape=True))
+    rows = list(
+        session.scalars(select(model).where(*conditions).order_by(model.name, model.id).limit(50))
+    )
+    # Keep an existing inactive selection visible, without offering it as a new link.
+    if selected_id and all(row.id != selected_id for row in rows):
+        selected = session.scalar(
+            select(model).where(
+                model.organization_id == principal.organization_id, model.id == selected_id
+            )
+        )
+        if selected:
+            rows.append(selected)
+    return {"items": [{"id": row.id, "name": row.name, "active": row.active} for row in rows]}
+
+
+@router.get("/references/summary")
+def summary(principal: CurrentUser, session: Database) -> dict[str, int]:
+    return {
+        kind: session.scalar(
+            select(func.count())
+            .select_from(model)
+            .where(model.organization_id == principal.organization_id, model.active.is_(True))
+        )
+        or 0
+        for kind, model in MODELS.items()
+    }
+
+
+@router.get("/references/{kind}")
+def listing(
+    kind: Kind,
+    principal: CurrentUser,
+    session: Database,
+    q: str = Query(default="", max_length=200),
+    include_inactive: bool = False,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=25, ge=1, le=100),
+) -> dict[str, object]:
+    model = MODELS[kind]
+    conditions = [model.organization_id == principal.organization_id]
+    if not include_inactive:
+        conditions.append(model.active.is_(True))
+    if q.strip():
+        conditions.append(model.name.icontains(q.strip(), autoescape=True))
+    total = session.scalar(select(func.count()).select_from(model).where(*conditions)) or 0
+    rows = session.scalars(
+        select(model).where(*conditions).order_by(model.name, model.id).offset(offset).limit(limit)
+    )
+    return {
+        "items": [OUTPUTS[kind].model_validate(row).model_dump(mode="json") for row in rows],
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+    }
+
+
+@router.get("/references/{kind}/{record_id}")
+def detail(
+    kind: Kind, record_id: UUID, principal: CurrentUser, session: Database
+) -> dict[str, object]:
+    model = MODELS[kind]
+    record = session.scalar(
+        select(model).where(
+            model.id == record_id, model.organization_id == principal.organization_id
+        )
+    )
+    if record is None:
+        raise ApiError(404, "NOT_FOUND", "This record is not available in your organization.")
+    return OUTPUTS[kind].model_validate(record).model_dump(mode="json")
+
+
+def save(
+    kind: Kind,
+    payload: ReferenceInput,
+    principal: Writer,
+    session: Database,
+    key: str,
+    request: Request,
+    record_id: UUID | None = None,
+) -> dict[str, object]:
+    fingerprint = hashlib.sha256(
+        (
+            request.method
+            + request.url.path
+            + json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        ).encode()
+    ).hexdigest()
+    lock_key = int.from_bytes(
+        hashlib.sha256(f"{principal.organization_id}:{principal.user_id}:{key}".encode()).digest()[
+            :8
+        ],
+        signed=True,
+    )
+    session.execute(select(func.pg_advisory_xact_lock(lock_key)))
+    existing = session.scalar(
+        select(CommandReceipt).where(
+            CommandReceipt.organization_id == principal.organization_id,
+            CommandReceipt.user_id == principal.user_id,
+            CommandReceipt.key == key,
+        )
+    )
+    if existing is not None:
+        if existing.request_hash != fingerprint:
+            raise ApiError(
+                409, "IDEMPOTENCY_CONFLICT", "This action key was used for a different change."
+            )
+        return existing.response
+    model = MODELS[kind]
+    values = payload.model_dump(exclude={"version"})
+    if isinstance(payload, DriverInput):
+        current = (
+            session.scalar(
+                select(model).where(
+                    model.organization_id == principal.organization_id, model.id == record_id
+                )
+            )
+            if record_id
+            else None
+        )
+        if record_id and current is None:
+            raise ApiError(404, "NOT_FOUND", "This record is not available in your organization.")
+        for field, target_model in (("carrier_party_id", Party), ("profile_id", EquipmentProfile)):
+            target_id = values.get(field)
+            if target_id is None:
+                continue
+            target = session.scalar(
+                select(target_model)
+                .where(
+                    target_model.organization_id == principal.organization_id,
+                    target_model.id == target_id,
+                )
+                .with_for_update()
+            )
+            unchanged = current is not None and getattr(current, field, None) == target_id
+            if target is None or (
+                not unchanged
+                and (
+                    not target.active
+                    or (isinstance(target, Party) and "CARRIER" not in target.roles)
+                )
+            ):
+                raise ApiError(
+                    422,
+                    "INVALID_RESOURCE_LINK",
+                    "Select an active carrier or profile in your organization.",
+                )
+    if isinstance(payload, PartyInput) and "CARRIER" not in payload.roles and record_id:
+        # Serialize role removal against links being created for this carrier.
+        session.scalar(
+            select(Party)
+            .where(Party.organization_id == principal.organization_id, Party.id == record_id)
+            .with_for_update()
+        )
+        for resource in (Driver, Vehicle):
+            if session.scalar(
+                select(resource.id)
+                .where(
+                    resource.organization_id == principal.organization_id,
+                    resource.carrier_party_id == record_id,
+                )
+                .limit(1)
+            ):
+                raise ApiError(
+                    409,
+                    "CARRIER_IN_USE",
+                    "This carrier has linked resources. Keep its carrier role; you may deactivate it.",
+                )
+    record: ReferenceRecord | None
+    if record_id is None:
+        record = model(organization_id=principal.organization_id, origin="MANUAL", **values)
+        session.add(record)
+        session.flush()
+        action = "CREATE"
+    else:
+        record = session.scalar(
+            update(model)
+            .where(
+                model.id == record_id,
+                model.organization_id == principal.organization_id,
+                model.version == payload.model_dump().get("version"),
+            )
+            .values(**values, version=model.version + 1, updated_at=func.now())
+            .returning(model)
+        )
+        if record is None:
+            present = session.scalar(
+                select(model.id).where(
+                    model.id == record_id, model.organization_id == principal.organization_id
+                )
+            )
+            if present is None:
+                raise ApiError(
+                    404, "NOT_FOUND", "This record is not available in your organization."
+                )
+            raise ApiError(
+                409, "STALE_VERSION", "This record changed. Reload it before saving again."
+            )
+        action = "UPDATE"
+    result = OUTPUTS[kind].model_validate(record).model_dump(mode="json")
+    session.add(
+        AuditEvent(
+            organization_id=principal.organization_id,
+            actor_id=principal.user_id,
+            entity_type=kind,
+            entity_id=record.id,
+            action=action,
+            entity_version=record.version,
+        )
+    )
+    session.add(
+        CommandReceipt(
+            organization_id=principal.organization_id,
+            user_id=principal.user_id,
+            key=key,
+            request_hash=fingerprint,
+            response=result,
+        )
+    )
+    session.commit()
+    return result
+
+
+@router.post("/references/parties", status_code=201, response_model=PartyOutput)
+def create_party(
+    payload: PartyInput, request: Request, principal: Writer, session: Database, key: IdempotencyKey
+) -> dict[str, object]:
+    return save("parties", payload, principal, session, key, request)
+
+
+@router.patch("/references/parties/{record_id}", response_model=PartyOutput)
+def update_party(
+    record_id: UUID,
+    payload: PartyUpdate,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("parties", payload, principal, session, key, request, record_id)
+
+
+@router.post("/references/locations", status_code=201, response_model=LocationOutput)
+def create_location(
+    payload: LocationInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("locations", payload, principal, session, key, request)
+
+
+@router.patch("/references/locations/{record_id}", response_model=LocationOutput)
+def update_location(
+    record_id: UUID,
+    payload: LocationUpdate,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("locations", payload, principal, session, key, request, record_id)
+
+
+@router.post("/references/equipment-profiles", status_code=201, response_model=EquipmentOutput)
+def create_equipment(
+    payload: EquipmentInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("equipment-profiles", payload, principal, session, key, request)
+
+
+@router.patch("/references/equipment-profiles/{record_id}", response_model=EquipmentOutput)
+def update_equipment(
+    record_id: UUID,
+    payload: EquipmentUpdate,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("equipment-profiles", payload, principal, session, key, request, record_id)
+
+
+@router.post("/references/drivers", status_code=201, response_model=DriverOutput)
+def create_driver(
+    payload: DriverInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("drivers", payload, principal, session, key, request)
+
+
+@router.patch("/references/drivers/{record_id}", response_model=DriverOutput)
+def update_driver(
+    record_id: UUID,
+    payload: DriverUpdate,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("drivers", payload, principal, session, key, request, record_id)
+
+
+@router.post("/references/vehicles", status_code=201, response_model=VehicleOutput)
+def create_vehicle(
+    payload: VehicleInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("vehicles", payload, principal, session, key, request)
+
+
+@router.patch("/references/vehicles/{record_id}", response_model=VehicleOutput)
+def update_vehicle(
+    record_id: UUID,
+    payload: VehicleUpdate,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    return save("vehicles", payload, principal, session, key, request, record_id)

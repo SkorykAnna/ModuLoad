@@ -1,0 +1,327 @@
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.db.models import Organization
+from app.db.reference_models import AuditEvent, AuthSession, EquipmentProfile, Party, User
+from app.db.session import database
+from app.main import create_app
+from app.seed_demo_clean import demo_id, seed
+
+pytestmark = pytest.mark.postgres
+ORIGIN = {"Origin": "http://127.0.0.1:5173"}
+PASSWORDS = {"demo.admin": "Synthetic-test-admin-123", "demo.viewer": "Synthetic-test-viewer-123"}
+
+
+@pytest.fixture
+def workspace():
+    url = os.environ.get("TMS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TMS_TEST_DATABASE_URL not configured; requires real PostgreSQL")
+    Settings(_env_file=None, database_url=SecretStr(url))
+    engine = create_engine(url)
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        schema = f"test_{uuid4().hex}"
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+        config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+
+        def session_factory():
+            return Session(connection, join_transaction_mode="create_savepoint")
+
+        with session_factory() as session:
+            seed(session, PASSWORDS)
+            session.commit()
+        application = create_app(Settings(_env_file=None, database_url=None))
+
+        def test_database():
+            with session_factory() as session:
+                yield session
+
+        application.dependency_overrides[database] = test_database
+        try:
+            with TestClient(application, base_url="http://127.0.0.1") as client:
+                yield client, session_factory
+        finally:
+            transaction.rollback()
+    engine.dispose()
+
+
+def login(client, username="demo.admin"):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": username,
+            "password": PASSWORDS[username],
+        },
+        headers=ORIGIN,
+    )
+    assert response.status_code == 200
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "SameSite=strict" in response.headers["set-cookie"]
+    return {
+        **ORIGIN,
+        "X-CSRF-Token": response.json()["csrf_token"],
+        "Idempotency-Key": str(uuid4()),
+    }
+
+
+def test_login_logout_and_expired_sessions(workspace):
+    client, sessions = workspace
+    assert client.get("/api/v1/references/parties").status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            headers=ORIGIN,
+            json={
+                "username": "demo.admin",
+                "password": "wrong",
+            },
+        ).status_code
+        == 401
+    )
+    headers = login(client)
+    old_cookie = client.cookies.get("cubature_session")
+    assert client.get("/api/v1/auth/session").json()["roles"] == ["ADMIN"]
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+    client.cookies.set("cubature_session", old_cookie)
+    assert client.get("/api/v1/auth/session").status_code == 401
+    client.cookies.clear()
+    login(client)
+    with sessions() as session:
+        auth = session.scalar(select(AuthSession).where(AuthSession.revoked_at.is_(None)))
+        auth.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    assert client.get("/api/v1/auth/session").status_code == 401
+
+
+def test_read_only_csrf_and_origin_enforced_on_server(workspace):
+    client, _ = workspace
+    headers = login(client, "demo.viewer")
+    assert client.get("/api/v1/references/parties").json()["total"] == 6
+    response = client.post(
+        "/api/v1/references/parties", headers=headers, json={"name": "Denied", "roles": ["BROKER"]}
+    )
+    assert response.status_code == 403 and response.json()["code"] == "READ_ONLY"
+    client.cookies.clear()
+    headers = login(client)
+    payload = {"name": "Denied", "roles": ["BROKER"]}
+    assert (
+        client.post("/api/v1/references/parties", headers=ORIGIN, json=payload).status_code == 403
+    )
+    bad_origin = headers | {"Origin": "https://untrusted.example.test"}
+    assert (
+        client.post("/api/v1/references/parties", headers=bad_origin, json=payload).status_code
+        == 403
+    )
+    assert client.post("/api/v1/references/parties", json=payload).status_code == 403
+
+
+def test_create_edit_replay_conflict_and_audit_are_atomic(workspace):
+    client, sessions = workspace
+    headers = login(client)
+    payload = {"name": "Synthetic Added Broker", "roles": ["BROKER", "CUSTOMER"]}
+    created = client.post("/api/v1/references/parties", headers=headers, json=payload)
+    assert created.status_code == 201
+    record = created.json()
+    replay = client.post("/api/v1/references/parties", headers=headers, json=payload)
+    assert replay.json() == record
+    conflict = client.post(
+        "/api/v1/references/parties", headers=headers, json=payload | {"name": "Different"}
+    )
+    assert conflict.status_code == 409
+    headers["Idempotency-Key"] = str(uuid4())
+    target = f"/api/v1/references/parties/{record['id']}"
+    changed = client.patch(
+        target, headers=headers, json=payload | {"version": 1, "name": "Updated Broker"}
+    )
+    assert changed.status_code == 200 and changed.json()["version"] == 2
+    headers["Idempotency-Key"] = str(uuid4())
+    stale = client.patch(target, headers=headers, json=payload | {"version": 1})
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_VERSION"
+    assert client.get(target).json()["name"] == "Updated Broker"
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(AuditEvent)) == 2
+        assert session.scalar(select(func.count()).select_from(Party)) == 7
+
+
+def test_other_organization_ids_are_not_accessible(workspace):
+    client, sessions = workspace
+    foreign_id, other_org = uuid4(), uuid4()
+    with sessions() as session:
+        session.add(
+            Organization(id=other_org, name="Other synthetic org", timezone="America/Chicago")
+        )
+        session.flush()
+        session.add(
+            Party(
+                id=foreign_id,
+                organization_id=other_org,
+                name="Private other-org reference",
+                roles=["BROKER"],
+            )
+        )
+        session.commit()
+    headers = login(client)
+    assert client.get("/api/v1/references/parties").json()["total"] == 6
+    target = f"/api/v1/references/parties/{foreign_id}"
+    assert client.get(target).status_code == 404
+    assert (
+        client.patch(
+            target, headers=headers, json={"name": "Forbidden", "roles": ["BROKER"], "version": 1}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/v1/references/parties",
+            headers=headers,
+            json={"name": "Forbidden", "roles": ["BROKER"], "organization_id": str(other_org)},
+        ).status_code
+        == 422
+    )
+
+
+def test_unknown_measures_timezone_and_search(workspace):
+    client, _ = workspace
+    headers = login(client)
+    unknown_location = client.post(
+        "/api/v1/references/locations",
+        headers=headers,
+        json={
+            "name": "Unresolved demo location",
+            "kind": "UNRESOLVED",
+            "city": " ",
+            "state": " ",
+            "timezone": " ",
+        },
+    )
+    assert unknown_location.status_code == 201
+    assert unknown_location.json()["city"] is None
+    assert unknown_location.json()["state"] is None
+    assert unknown_location.json()["timezone"] is None
+    headers["Idempotency-Key"] = str(uuid4())
+    profile = client.get("/api/v1/references/equipment-profiles").json()["items"][0]
+    assert profile["nominal_length_in"] == "624.00"
+    assert profile["payload_lb"] is None and profile["floor_spots"] is None
+    created = client.post(
+        "/api/v1/references/equipment-profiles",
+        headers=headers,
+        json={"name": "Unknown capacities", "payload_lb": None},
+    )
+    assert created.status_code == 201 and created.json()["payload_lb"] is None
+    assert (
+        client.post(
+            "/api/v1/references/equipment-profiles",
+            headers=headers,
+            json={"name": "Invalid", "payload_lb": -1},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/references/locations",
+            headers=headers,
+            json={"name": "Invalid zone", "kind": "CITY", "timezone": "Made/Up"},
+        ).status_code
+        == 422
+    )
+    assert client.get("/api/v1/references/parties", params={"q": "%"}).json()["total"] == 0
+    assert client.get("/api/v1/references/parties", params={"q": "aster"}).json()["total"] == 1
+    assert len(client.get("/api/v1/references/parties", params={"limit": 2}).json()["items"]) == 2
+
+
+def test_seed_is_repeatable_and_preserves_edits(workspace):
+    _, sessions = workspace
+    with sessions() as session:
+        party = session.get(Party, demo_id("party:0"))
+        party.name = "User edit retained"
+        user = session.get(User, demo_id("demo.admin"))
+        original_hash = user.password_hash
+        first = seed(session, PASSWORDS)
+        second = seed(session, {key: "changed-test-password" for key in PASSWORDS})
+        assert first == second == {
+            "parties": 6,
+            "locations": 6,
+            "equipment_profiles": 3,
+            "drivers": 2,
+            "vehicles": 3,
+        }
+        assert party.name == "User edit retained" and user.password_hash == original_hash
+        assert session.get(EquipmentProfile, demo_id("equipment:52ft")).payload_lb is None
+
+
+def test_mixed_fleet_drivers_vehicles_and_carrier_links(workspace):
+    client, _ = workspace
+    headers = login(client)
+    carrier_id = str(demo_id("party:4"))
+    broker_id = str(demo_id("party:0"))
+    assert client.get("/api/v1/references/summary").json() == {
+        "parties": 6,
+        "locations": 6,
+        "equipment-profiles": 3,
+        "drivers": 2,
+        "vehicles": 3,
+    }
+    options = client.get("/api/v1/resource-options/carriers").json()["items"]
+    assert [option["id"] for option in options] == [carrier_id]
+
+    def post(kind, payload):
+        headers["Idempotency-Key"] = str(uuid4())
+        return client.post(f"/api/v1/references/{kind}", headers=headers, json=payload)
+
+    missing = post("drivers", {"name": "No carrier", "ownership": "CONTRACTED"})
+    assert missing.status_code == 422
+    not_carrier = post(
+        "drivers", {"name": "Wrong", "ownership": "CONTRACTED", "carrier_party_id": broker_id}
+    )
+    assert not_carrier.status_code == 422
+    assert not_carrier.json()["code"] == "INVALID_RESOURCE_LINK"
+    driver = post(
+        "drivers",
+        {"name": "Contract driver", "ownership": "CONTRACTED", "carrier_party_id": carrier_id},
+    )
+    assert driver.status_code == 201 and "internal_length_in" not in driver.json()
+
+    van = post(
+        "vehicles",
+        {
+            "name": "Custom box",
+            "ownership": "CONTRACTED",
+            "carrier_party_id": carrier_id,
+            "profile_id": str(demo_id("equipment:straight-26ft")),
+            "category": "STRAIGHT_TRUCK",
+            "nominal_length_in": "312",
+            "internal_length_in": "287.5",
+        },
+    )
+    assert van.status_code == 201
+    body = van.json()
+    assert body["nominal_length_in"] == "312.00" and body["internal_length_in"] == "287.50"
+    assert body["payload_lb"] is None and body["measurement_status"] == "UNVERIFIED"
+    unsupported = post(
+        "vehicles", {"name": "No evidence", "ownership": "COMPANY", "measurement_status": "CATALOG"}
+    )
+    assert unsupported.status_code == 422
+
+    # A carrier with linked drivers or vehicles cannot silently lose its carrier role.
+    headers["Idempotency-Key"] = str(uuid4())
+    removed = client.patch(
+        f"/api/v1/references/parties/{carrier_id}",
+        headers=headers,
+        json={"name": "Prairie Transport Demo", "roles": ["BROKER"], "version": 1},
+    )
+    assert removed.status_code == 409 and removed.json()["code"] == "CARRIER_IN_USE"
