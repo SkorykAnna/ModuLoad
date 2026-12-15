@@ -1,5 +1,8 @@
 export type Kind = 'parties' | 'locations' | 'equipment-profiles' | 'drivers' | 'vehicles';
-export type Identity = { username: string; organization_id: string; organization_name: string; roles: string[]; csrf_token: string };
+export type Identity = {
+  username: string; organization_id: string; organization_name: string; roles: string[]; csrf_token: string;
+  all_facilities?: boolean; facility_ids?: string[]; password_change_required?: boolean;
+};
 export type RecordData = {
   id: string; name: string; notes: string | null; active: boolean; origin: string;
   version: number; updated_at: string; roles?: string[]; kind?: string;

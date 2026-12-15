@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Kind, type Page, type RecordData, type ResourceOption } from '../api/client';
 import { labels, navigate, type Route } from '../app/navigation';
+import { canWrite } from '../app/permissions';
 
 const roles = ['BROKER', 'CUSTOMER', 'SHIPPER', 'RECEIVER', 'CARRIER', 'OPERATING_ENTITY'];
 export const measures = {
@@ -97,7 +98,7 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const key = useRef(crypto.randomUUID());
-  const writable = identity.roles.includes('ADMIN');
+  const writable = canWrite(identity, kind);
   const formRef = useRef<HTMLFormElement>(null);
   const carriers = useOptions('carriers', hasOwnership(kind), original?.carrier_party_id ?? '');
   const profiles = useOptions('equipment-profiles', kind === 'vehicles', original?.profile_id ?? '');
@@ -207,7 +208,7 @@ export function ReferencePage({ kind, route, identity }: { kind: Kind; route: Ro
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState('');
-  const writable = identity.roles.includes('ADMIN');
+  const writable = canWrite(identity, kind);
   function go(changes: Record<string, string>) { return navigate(kind, { q: route.q, inactive: route.inactive ? '1' : '', offset: String(route.offset), ...changes }); }
   useEffect(() => {
     const controller = new AbortController();

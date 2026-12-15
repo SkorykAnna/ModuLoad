@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kind } from '../api/client';
 import { HealthPanel } from '../components/HealthPanel';
+import { PasswordChange } from '../components/PasswordChange';
 import { ReferencePage } from '../components/ReferencePage';
+import { UsersPage } from '../components/UsersPage';
+import { describeRoles, isAdmin } from './permissions';
 import { labels, navigate, useRoute } from './navigation';
 
 function Overview() {
@@ -53,12 +56,19 @@ export function App() {
   }
   if (loading) return <div className="login-page"><p role="status">Opening Cubature...</p></div>;
   if (!identity) return <div className="login-page"><section className="login-card"><div className="brand login-brand"><span className="brand-mark">C</span><div>Cubature<span className="brand-subtitle">Transportation management</span></div></div><span className="demo-badge">LOCAL DEMO</span><h1>Sign in to your workspace</h1><p className="intro">Explore the local demo with the account provided for this workspace.</p>
-    <form onSubmit={signIn}>{error && <p role="alert" className="error-banner">{error}</p>}<label>Username<input value={username} autoComplete="username" required onChange={event => setUsername(event.target.value)} /></label><label>Password<input type="password" value={password} autoComplete="current-password" required onChange={event => setPassword(event.target.value)} /></label><button className="primary" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button></form><p className="field-help">Admin can add and edit reference data. Read-only can browse it. All initial records are synthetic.</p></section></div>;
+    <form onSubmit={signIn}>{error && <p role="alert" className="error-banner">{error}</p>}<label>Username<input value={username} autoComplete="username" required onChange={event => setUsername(event.target.value)} /></label><label>Password<input type="password" value={password} autoComplete="current-password" required onChange={event => setPassword(event.target.value)} /></label><button className="primary" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button></form><p className="field-help">Admin manages data and users, Dispatcher edits operational directories, Read-only browses. All initial records are synthetic.</p></section></div>;
+  if (identity.password_change_required) return <div className="login-page"><div className="login-card wide"><PasswordChange identity={identity} required onChanged={setIdentity} /><button className="link-button" onClick={signOut} disabled={busy}>Sign out</button></div></div>;
+  const admin = isAdmin(identity);
+  let content;
+  if (route.page === 'overview') content = <Overview />;
+  else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
+  else if (route.page === 'users') content = admin ? <UsersPage identity={identity} /> : <p role="alert" className="error-banner">Only administrators can manage users.</p>;
+  else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
     <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true">C</span><div>Cubature<span className="brand-subtitle">Transportation management</span></div></div>
-      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Shipments', 'Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
-    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {identity.roles.includes('ADMIN') ? 'Admin' : 'Read-only'}</span></div><div className="topbar-actions"><strong className="demo-badge">LOCAL DEMO</strong><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
-      <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{route.page === 'overview' ? <Overview /> : <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />}<footer>Cubature &middot; Local reference-data demo &middot; No external integrations</footer></main></div>
+      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Shipments', 'Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
+    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
+      <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>Cubature &middot; Local reference-data demo &middot; No external integrations</footer></main></div>
   </div>;
 }

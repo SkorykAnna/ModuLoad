@@ -108,3 +108,11 @@ td button { font-size: 11px; padding: 7px 10px; }
 @media (max-width: 900px) { .sidebar { width: 218px; padding-inline: 14px; } main { padding: 30px 24px; } .topbar { padding-inline: 24px; } .brand { font-size: 15px; } }
 @media (max-width: 680px) { .app-layout { display: block; } .sidebar { width: 100%; padding: 18px 22px; } .brand { margin: 0; } .sidebar nav, .sidebar-note { display: none; } main { padding: 26px 20px; } .topbar { height: 56px; padding-inline: 20px; } .flow { grid-template-columns: 1fr; } .flow li + li { border-left: 0; border-top: 1px solid #dce4e9; } .flow li > span { margin-bottom: 8px; } .panel-heading, .health-row { padding: 18px; } .health-row { align-items: flex-start; } }
 @media (max-width: 680px) { .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; } .sidebar .module-list, .sidebar .nav-caption { display: none; } .nav-button { width: auto; font-size: 11px; padding: 8px; } .topbar { height: auto; min-height: 68px; gap: 12px; } .topbar-actions { gap: 6px; } .topbar .demo-badge { display: none; } .directory-cards { grid-template-columns: 1fr; } .directory-card { grid-template-columns: 1fr auto; } .directory-card strong { grid-column: 2; grid-row: 1 / span 2; } .row-heading { flex-wrap: wrap; margin-bottom: 18px; } .row-heading > button { margin-top: 0; } .pagination { flex-wrap: wrap; } }
+.success-banner { background: #e9f4ee; border-left: 3px solid #2f7a52; padding: 10px 14px; font-size: 13px; }
+.secret-notice code { font-size: 15px; background: white; padding: 4px 8px; border: 1px solid #dce4e9; border-radius: 4px; user-select: all; }
+.row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.account-panel { max-width: 520px; }
+.login-card.wide { max-width: 560px; }
+.link-button { background: none; border: 0; color: #166560; text-decoration: underline; margin-top: 12px; cursor: pointer; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

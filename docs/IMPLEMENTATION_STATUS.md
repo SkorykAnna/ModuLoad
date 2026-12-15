@@ -13,7 +13,8 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 1 — local auth/reference slice | Local sessions, organization scope, demo Admin/Read-only; parties, locations, equipment profiles; synthetic seed та UI | **Passed**: API/PG permission/idempotency/version tests, browser create/edit/refresh/read-only |
 | Phase 1 — mixed fleet (ADR 0006) | Carriers, drivers, vehicles, розширені equipment measures; migration `0003_fleet`; UI, seed, tests | **Passed** у Vercel Sandbox (див. розділ нижче) |
 | Phase 1 — login throttling | Migration `0005_login_throttle`; 10 невдалих спроб на username / 30 на адресу за 15 хв → 429 на 15 хв; ключі — SHA-256 | **Passed**: 37 tests на PostgreSQL 18; застосовано в Supabase |
-| Phase 1 — решта | Не завершена | Users/roles administration, facility scope, решта resources та permission coverage |
+| Phase 1 — users, roles, facility scope (ADR 0008) | Admin/Dispatcher/Read-only, сторінка Users, facility scope, тимчасові паролі з обов'язковою зміною; migration `0006_users_roles` | **Passed**: 41 backend tests на PostgreSQL; frontend див. нижче |
+| Phase 1 — решта | Не завершена | Решта resources (за потреби) і повне permission coverage нових модулів |
 | Phase 2–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
 
 ## Зріз mixed fleet (ADR 0006) — 2026-12-15
