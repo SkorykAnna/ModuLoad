@@ -331,3 +331,29 @@ def test_mixed_fleet_drivers_vehicles_and_carrier_links(workspace):
         json={"name": "Prairie Transport Demo", "roles": ["BROKER"], "version": 1},
     )
     assert removed.status_code == 409 and removed.json()["code"] == "CARRIER_IN_USE"
+
+
+def test_login_throttling_locks_username_after_repeated_failures(workspace):
+    client, session_factory = workspace
+
+    def attempt(password):
+        return client.post(
+            "/api/v1/auth/login",
+            json={"username": "demo.viewer", "password": password},
+            headers=ORIGIN,
+        )
+
+    for _ in range(9):
+        assert attempt("wrong-password").status_code == 401
+    # A success inside the limit resets the username counter.
+    assert attempt(PASSWORDS["demo.viewer"]).status_code == 200
+    for _ in range(10):
+        assert attempt("wrong-password").status_code == 401
+    locked = attempt(PASSWORDS["demo.viewer"])
+    assert locked.status_code == 429
+    assert locked.json()["code"] == "TOO_MANY_ATTEMPTS"
+    # Other accounts are not locked by the username limit; stored keys are hashes only.
+    login(client, "demo.admin")
+    with session_factory() as session:
+        keys = session.scalars(text("SELECT key_hash FROM login_throttle")).all()
+    assert keys and all(len(key) == 64 and "demo" not in key for key in keys)

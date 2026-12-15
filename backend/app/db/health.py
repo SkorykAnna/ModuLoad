@@ -4,7 +4,7 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from app.config import Settings
 
-SCHEMA_REVISION = "0004_rls"
+SCHEMA_REVISION = "0005_login_throttle"
 
 
 def build_engine(settings: Settings) -> Engine | None:

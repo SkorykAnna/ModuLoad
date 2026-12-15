@@ -15,6 +15,14 @@ from app.db.models import Organization
 from app.db.reference_models import AuthSession, Membership, User
 from app.db.session import Database
 from app.errors import ApiError
+from app.throttle import (
+    clear_user,
+    client_address,
+    ensure_not_locked,
+    record_failure,
+    throttle_keys,
+    utcnow,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Local authentication"])
 PASSWORDS = PasswordHasher()
@@ -117,15 +125,22 @@ def identity(principal: Principal, session: Database) -> Identity:
 
 @router.post("/login", response_model=Identity)
 def login(payload: LoginInput, request: Request, response: Response, session: Database) -> Identity:
-    user = session.scalar(select(User).where(User.username == payload.username.strip().lower()))
+    username = payload.username.strip().lower()
+    now = utcnow()
+    keys = throttle_keys(username, client_address(request, request.app.state.settings.hosted))
+    ensure_not_locked(session, keys, now)
+    user = session.scalar(select(User).where(User.username == username))
     try:
         PASSWORDS.verify(
             user.password_hash if user else DUMMY_HASH, payload.password.get_secret_value()
         )
+        valid = user is not None and user.active
     except VerificationError:
-        raise ApiError(401, "INVALID_CREDENTIALS", "Username or password is incorrect.") from None
-    if user is None or not user.active:
+        valid = False
+    if not valid or user is None:
+        record_failure(session, keys, now)
         raise ApiError(401, "INVALID_CREDENTIALS", "Username or password is incorrect.")
+    clear_user(session, keys)
     query = select(Membership).where(Membership.user_id == user.id)
     if payload.organization_id is not None:
         query = query.where(Membership.organization_id == payload.organization_id)
