@@ -267,6 +267,7 @@ def test_seed_is_repeatable_and_preserves_edits(workspace):
                 "equipment_profiles": 3,
                 "drivers": 2,
                 "vehicles": 3,
+                "shipments": 2,
             }
         )
         assert party.name == "User edit retained" and user.password_hash == original_hash

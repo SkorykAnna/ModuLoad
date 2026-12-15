@@ -268,10 +268,13 @@ def duplicates(session: Session, shipment: Shipment) -> list[dict[str, object]]:
     ]
 
 
+def iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
 def appointment_out(appointment: Appointment | None, revisions: int) -> dict[str, object] | None:
     if appointment is None:
         return None
-    iso = lambda value: value.isoformat() if value else None  # noqa: E731
     return {
         "revision": appointment.revision,
         "revisions": revisions,
@@ -436,7 +439,7 @@ def write_children(
     session.flush()
     stop_ids: list[UUID] = []
     for index, item in enumerate(payload.stops, start=1):
-        stop = existing.get(item.id) if item.id else None
+        stop: ShipmentStop | None = existing.get(item.id) if item.id else None
         if stop is None:
             stop = ShipmentStop(organization_id=shipment.organization_id, shipment_id=shipment.id)
             session.add(stop)
