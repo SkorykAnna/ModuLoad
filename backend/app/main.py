@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.auth import ALLOWED_ORIGINS
 from app.auth import router as auth_router
 from app.config import Settings
 from app.db.health import build_engine, check_database
@@ -46,16 +45,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine.dispose()
 
     application = FastAPI(
-        title="Cubature — local demo",
+        title="Cubature demo",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
-    application.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"]
-    )
+    application.state.settings = config
+    allowed_origins = config.allowed_origins()
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
     application.include_router(auth_router)
     application.include_router(reference_router)
 
@@ -105,14 +104,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response: Response
         if (
             request.method in {"POST", "PATCH", "PUT", "DELETE"}
-            and request.headers.get("origin") not in ALLOWED_ORIGINS
+            and request.headers.get("origin") not in allowed_origins
         ):
             response = await api_error(
                 request,
                 ApiError(
                     403,
                     "ORIGIN_DENIED",
-                    "Open Cubature from the local web interface to make changes.",
+                    "Open Cubature from its own web interface to make changes.",
                 ),
             )
         else:
@@ -140,7 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not available:
             error = ErrorResponse(
                 code="DATABASE_NOT_READY",
-                message="Start local PostgreSQL and apply the baseline migration.",
+                message="The database is not reachable or not migrated to the current schema.",
                 correlation_id=request.state.correlation_id,
             )
             return JSONResponse(status_code=503, content=error.model_dump())

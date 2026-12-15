@@ -20,8 +20,9 @@
   `IMPORTANT DISPATCH INFO` виключати ДО читання клітинок цього листа.
   Жодних raw values, контактів або credentials у Git, логах чи зовнішніх сервісах.
   Публічні fixtures тільки синтетичні; не робити автоматичного historical import.
-- Немає дозволу на deployment, external integrations, destructive migrations,
-  reset даних, автоматичні коміти або повідомлення третім особам.
+- Власниця явно дозволила тестовий стенд: GitHub SkorykAnna/ModuLoad, Vercel
+  (team ModuLoad), Supabase — див. ADR 0007. Інших external integrations,
+  destructive migrations, reset даних або повідомлень третім особам — немає.
 - Власниця явно дозволила Python/npm dependency downloads для локальної
   інсталяції та перевірок. Не запитуй цей дозвіл повторно. Це не дозвіл
   на external integrations, передачу Excel або deployment.

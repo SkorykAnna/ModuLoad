@@ -19,7 +19,6 @@ from app.errors import ApiError
 router = APIRouter(prefix="/api/v1/auth", tags=["Local authentication"])
 PASSWORDS = PasswordHasher()
 COOKIE = "cubature_session"
-ALLOWED_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
 SESSION_HOURS = 8
 # Equal-cost verification for a nonexistent username; never an actual account password.
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -117,7 +116,9 @@ def identity(principal: Principal, session: Database) -> Identity:
 
 
 @router.post("/login", response_model=Identity)
-def login(payload: LoginInput, response: Response, session: Database) -> Identity:
+def login(
+    payload: LoginInput, request: Request, response: Response, session: Database
+) -> Identity:
     user = session.scalar(select(User).where(User.username == payload.username.strip().lower()))
     try:
         PASSWORDS.verify(
@@ -159,7 +160,7 @@ def login(payload: LoginInput, response: Response, session: Database) -> Identit
         max_age=SESSION_HOURS * 3600,
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=request.app.state.settings.hosted,
         path="/api/v1",
     )
     return result
@@ -177,4 +178,10 @@ def logout(request: Request, response: Response, principal: CurrentUser, session
     if stored is not None:
         stored.revoked_at = datetime.now(UTC)
     session.commit()
-    response.delete_cookie(COOKIE, path="/api/v1", httponly=True, samesite="strict")
+    response.delete_cookie(
+        COOKIE,
+        path="/api/v1",
+        httponly=True,
+        samesite="strict",
+        secure=request.app.state.settings.hosted,
+    )
