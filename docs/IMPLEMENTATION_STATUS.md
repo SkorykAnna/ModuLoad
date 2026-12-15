@@ -17,7 +17,23 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 1 — решта | Не завершена | Решта resources (за потреби) і повне permission coverage нових модулів |
 | Phase 2a — shipments (FR-01) | Shipments, references (пошук за будь-яким), multi-PU/DEL stops, appointment revisions (оригінал зберігається, DST-перевірка), cargo lines, readiness для BOOKED, статуси, clone, duplicate review; migration `0007_shipments`; UI | **Passed** у Vercel Sandbox: 43 backend tests; frontend — див. зріз |
 | Phase 2b — карта й трекінг (ADR 0009) | Координати локацій + geocoding у браузері, карта Mapbox, tracking sessions/events, симулятори MacroPoint / Trucker Tools / ELD; migration `0008_tracking` | Див. результати перевірки нижче |
-| Phase 3–11 | Не розпочато | Спочатку завершити або явно розглянути незавершені gates Phase 1 |
+| Phase 3a — import dry run (ADR 0010) | Локальний read-only XLSX reader, профілі листів, класифікатор рядків, нормалізатори, приватний detail + звіт без значень; `python -m app.importer` | Unit tests на синтетичних книгах; реальний dry-run — запускає власниця локально |
+| Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
+
+## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
+
+- `backend/app/importer/`: `xlsx.py` (безпечне читання), `normalize.py` (ID, дати,
+  вікна часу, кількості, вага, гроші, статуси, локації), `profiles.py`,
+  `classify.py`, `shapes.py` (маскування), `dry_run.py` (CLI і звіти).
+- Запуск з кореня проєкту (книги в `data/raw/`):
+  `python -m app.importer` — детальний аналіз `Now`, `01.24`, `02.24`, `NOW`,
+  `January 2024`, `February 2024`; інші листи — лише лічильники типів.
+  `--all` — усі листи; `--sheets "6.23,February 2023"` — вибрані.
+- Результат: `data/staging/dry-run/shareable-report.md|json` (можна передавати),
+  `data/staging/dry-run/private/` (не передавати). БД не змінюється.
+- Обмеження: профілі PROPOSED; правила класифікації не перевірені на реальних
+  даних; staging tables, review UI, matching, commit і знеособлений експорт ще не
+  реалізовані.
 
 ## Зріз mixed fleet (ADR 0006) — 2026-12-15
 
