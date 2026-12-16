@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, Principal, Writer
@@ -305,7 +305,18 @@ def listing(
     if not include_inactive:
         conditions.append(model.active.is_(True))
     if q.strip():
-        conditions.append(model.name.icontains(q.strip(), autoescape=True))
+        term = q.strip()
+        if model is Location:
+            conditions.append(
+                or_(
+                    Location.name.icontains(term, autoescape=True),
+                    Location.address_line.icontains(term, autoescape=True),
+                    Location.city.icontains(term, autoescape=True),
+                    Location.postal_code.icontains(term, autoescape=True),
+                )
+            )
+        else:
+            conditions.append(model.name.icontains(term, autoescape=True))
     total = session.scalar(select(func.count()).select_from(model).where(*conditions)) or 0
     rows = session.scalars(
         select(model).where(*conditions).order_by(model.name, model.id).offset(offset).limit(limit)

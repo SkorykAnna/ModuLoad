@@ -3,6 +3,7 @@ import { actionHeaders, errorMessage, request, type Identity, type Page, type Re
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
 import { TrackingPanel } from './TrackingPanel';
+import { RateconImport } from './RateconImport';
 import {
   blankCargo, blankShipment, blankStop, draftFrom, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
@@ -29,6 +30,7 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
   const [page, setPage] = useState<{ items: ListItem[]; total: number } | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState(route.q);
+  const [importing, setImporting] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ q: route.q, offset: String(route.offset), limit: '25', ...(route.status ? { status: route.status } : {}) });
@@ -46,7 +48,10 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
       <select aria-label="Status" value={route.status} onChange={event => navigate('shipments', { q: route.q, status: event.target.value })}><option value="">All statuses</option>{statuses.map(status => <option key={status} value={status}>{title(status)}</option>)}</select>
       <button>Search</button>
       {canWrite(identity, 'shipments') && <button type="button" className="primary" onClick={() => navigate('shipments', { id: 'new' })}>New shipment</button>}
+      {canWrite(identity, 'shipments') && <button type="button" onClick={() => setImporting(true)}>Import rate con (PDF)</button>}
     </form>
+    {importing && <RateconImport identity={identity} onClose={() => setImporting(false)} />}
+    <datalist id="timezones"><option value="America/New_York" /><option value="America/Chicago" /><option value="America/Denver" /><option value="America/Phoenix" /><option value="America/Los_Angeles" /></datalist>
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!page ? <p role="status">Loading shipments…</p> : <div className="panel table-scroll"><table>
       <thead><tr><th>Shipment</th><th>References</th><th>Booked by</th><th>Route</th><th>First appointment</th><th>Status</th></tr></thead>

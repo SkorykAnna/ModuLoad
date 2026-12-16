@@ -14,6 +14,7 @@ from app.auth import router as auth_router
 from app.config import Settings
 from app.db.health import build_engine, check_database
 from app.errors import ApiError
+from app.ratecon_api import router as ratecon_router
 from app.references import router as reference_router
 from app.road_routes import router as road_router
 from app.shipments import router as shipments_router
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(shipments_router)
     application.include_router(tracking_router)
     application.include_router(road_router)
+    application.include_router(ratecon_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:

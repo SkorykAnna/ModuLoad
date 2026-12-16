@@ -746,6 +746,8 @@ def test_facility_needs_full_address_and_coordinates_come_only_from_geocoding(wo
     assert body["geocode_status"] == "GEOCODED" and body["mappable"] is True
     assert body["latitude"] == "41.500000" and body["address_line2"] == "Dock 4"
     assert body["geocode_source"] == "US Census Geocoder: 100 MAIN ST"
+    found = client.get("/api/v1/references/locations", params={"q": "100 Main"}).json()
+    assert [item["name"] for item in found["items"]] == ["Dock A"]
 
     unchanged = send_location({**full, "notes": "gate code at office", "version": 1}, body["id"])
     assert unchanged.json()["geocode_source"] == body["geocode_source"]
@@ -817,4 +819,45 @@ def test_road_route_uses_truck_profile_and_never_leaks_the_key(workspace, monkey
     assert client.get(f"/api/v1/shipments/{draft}/tracking").json()["route_mappable"] is False
     viewer = csrf_headers(client, "demo.viewer")
     denied = client.post(f"/api/v1/shipments/{booked}/road-route", headers=viewer, json=body)
+    assert denied.status_code == 403
+
+
+def test_ratecon_pdf_becomes_a_review_draft_and_is_not_stored(workspace):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
+    from pdf_fixture import text_pdf
+    from test_ratecon import RATECON
+
+    client, session_factory = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    pdf = text_pdf(RATECON.splitlines())
+    with session_factory() as session:
+        before = session.scalar(text("select count(*) from shipments"))
+    parsed = client.post(
+        "/api/v1/ratecons/parse",
+        headers={**headers, "Content-Type": "application/pdf"},
+        content=pdf,
+    )
+    assert parsed.status_code == 200, parsed.text
+    body = parsed.json()
+    assert body["stored"] is False and len(body["draft"]["stops"]) == 3
+    with session_factory() as session:
+        assert session.scalar(text("select count(*) from shipments")) == before
+    wrong = client.post(
+        "/api/v1/ratecons/parse",
+        headers={**headers, "Content-Type": "text/plain"},
+        content=b"hello",
+    )
+    assert wrong.status_code == 415
+    unreadable = client.post(
+        "/api/v1/ratecons/parse",
+        headers={**headers, "Content-Type": "application/pdf"},
+        content=b"%PDF-1.4 broken",
+    )
+    assert unreadable.status_code == 422
+    viewer = csrf_headers(client, "demo.viewer")
+    denied = client.post(
+        "/api/v1/ratecons/parse", headers={**viewer, "Content-Type": "application/pdf"}, content=pdf
+    )
     assert denied.status_code == 403

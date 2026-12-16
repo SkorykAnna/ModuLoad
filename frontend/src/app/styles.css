@@ -150,3 +150,8 @@ tr.clickable { cursor: pointer; }
 .compliance li { padding: 6px 10px; border-radius: 6px; border-left: 4px solid #7a8b94; background: #f4f7f8; }
 .compliance li.level-block { border-left-color: #b03a2e; background: #fbeeec; }
 .compliance li.level-warn { border-left-color: #b7791f; background: #fdf6e7; }
+.ratecon { margin-bottom: 16px; }
+.ratecon .form-grid label.wide { grid-column: span 2; }
+.ratecon-stop { border: 1px solid #dce4e9; border-radius: 6px; padding: 8px 12px; margin: 10px 0; }
+.ratecon-stop.incomplete { border-color: #b7791f; background: #fdf9ef; }
+.ratecon-stop legend select { margin-left: 4px; }
