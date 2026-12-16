@@ -218,3 +218,10 @@ th { background: var(--ml-surface-2); color: var(--ml-muted); }
 .compliance li.level-warn strong { color: var(--ml-warn-text); }
 .compliance li.level-block strong { color: var(--ml-danger-text); }
 .warning-notice p, .warning-notice strong { color: var(--ml-warn-text); }
+input[type="checkbox"], input[type="radio"] { width: auto; padding: 0; accent-color: var(--ml-primary); }
+.search-row > input { flex: 1 1 320px; width: auto; }
+.search-row > select { flex: 0 1 200px; width: auto; }
+.road-route .form-grid { align-items: end; }
+.road-route fieldset.checks { align-self: stretch; }
+.road-route fieldset.checks label.check { font-size: 12px; }
+.ratecon .form-grid { align-items: end; }
