@@ -13,7 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -215,7 +215,12 @@ def vehicle_state(session: Session, vehicle: Vehicle, as_of: datetime) -> dict[s
         session.scalars(
             select(CrewAssignment)
             .where(CrewAssignment.vehicle_id == vehicle.id)
-            .order_by(CrewAssignment.created_at.desc())
+            .order_by(
+                func.coalesce(CrewAssignment.actual_start, CrewAssignment.planned_start)
+                .desc()
+                .nulls_last(),
+                CrewAssignment.created_at.desc(),
+            )
             .limit(30)
         ).all(),
     )
@@ -308,7 +313,12 @@ def driver_state(session: Session, driver: Driver, as_of: datetime) -> dict[str,
         session.scalars(
             select(CrewAssignment)
             .where(CrewAssignment.id.in_(in_planned))
-            .order_by(CrewAssignment.created_at.desc())
+            .order_by(
+                func.coalesce(CrewAssignment.actual_start, CrewAssignment.planned_start)
+                .desc()
+                .nulls_last(),
+                CrewAssignment.created_at.desc(),
+            )
             .limit(30)
         ).all(),
     ):
