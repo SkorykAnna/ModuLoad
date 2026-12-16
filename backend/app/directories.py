@@ -512,10 +512,10 @@ def write_methods(
     if {m.id for m in given if m.id} - set(existing):
         raise ApiError(422, "INVALID_CHILD", "A contact method does not belong to this contact.")
     kept = {m.id for m in given if m.id}
-    for method_id, method in existing.items():
+    for method_id, old in existing.items():
         if method_id not in kept:
-            method.active = False  # history: deactivate, never delete
-            method.label = "OTHER" if method.label == "PRIMARY" else method.label
+            old.active = False  # history: deactivate, never delete
+            old.label = "OTHER" if old.label == "PRIMARY" else old.label
     session.flush()
     for item in given:
         method = existing.get(item.id) if item.id else None
@@ -1137,7 +1137,7 @@ def area_conflicts(session: Session, driver_id: UUID, places: list[tuple[str | N
 
 def page(query: Any, session: Session, offset: int, limit: int) -> tuple[int, list[Any]]:
     total = session.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
-    rows = session.execute(query.offset(offset).limit(limit)).all()
+    rows = list(session.execute(query.offset(offset).limit(limit)).all())
     return total, rows
 
 
@@ -1217,14 +1217,18 @@ def directory_parties(
                 select(Driver.carrier_party_id, func.count())
                 .where(Driver.carrier_party_id.in_(ids), Driver.active)
                 .group_by(Driver.carrier_party_id)
-            ).tuples()
+            )
+            .tuples()
+            .all()
         )
         vehicles = dict(
             session.execute(
                 select(Vehicle.carrier_party_id, func.count())
                 .where(Vehicle.carrier_party_id.in_(ids), Vehicle.active)
                 .group_by(Vehicle.carrier_party_id)
-            ).tuples()
+            )
+            .tuples()
+            .all()
         )
         resources = {i: (drivers.get(i, 0), vehicles.get(i, 0)) for i in ids}
     items = []

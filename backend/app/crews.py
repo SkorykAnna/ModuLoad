@@ -625,7 +625,7 @@ def create_crew(
     elif payload.state == "ACTIVE":
         assignment.period = period(effective, planned_end)
     session.add(assignment)
-    session.flush()
+    flush_or_conflict(session)
     for member in payload.members:
         session.add(
             CrewMember(
@@ -657,7 +657,7 @@ def activate_crew(
     effective = aware(payload.effective_at) if payload.effective_at else now()
     vehicle = load(session, principal, Vehicle, assignment.vehicle_id)
     members = [
-        MemberInput(driver_id=m.driver_id, slot=m.slot)  # type: ignore[arg-type]
+        MemberInput(driver_id=m.driver_id, slot=m.slot)
         for m in session.scalars(
             select(CrewMember).where(CrewMember.assignment_id == assignment.id)
         )
@@ -761,7 +761,7 @@ def reassign_crew(
         created_by=principal.user_id,
     )
     session.add(new)
-    session.flush()
+    flush_or_conflict(session)
     for member in payload.members:
         session.add(
             CrewMember(
@@ -947,7 +947,9 @@ def directory_trucks(
     features: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
     if ids:
         for trait in session.scalars(select(EntityTrait).where(EntityTrait.vehicle_id.in_(ids))):
-            if trait.presence == "YES" or trait.choice not in (None, "UNKNOWN"):
+            if trait.vehicle_id and (
+                trait.presence == "YES" or trait.choice not in (None, "UNKNOWN")
+            ):
                 features[trait.vehicle_id].append(
                     {"code": trait.code, "quantity": trait.quantity, "choice": trait.choice}
                 )
@@ -1029,7 +1031,8 @@ def directory_drivers(
                 EntityTrait.driver_id.in_(ids), EntityTrait.code == "OPERATING_SCOPE"
             )
         ):
-            scope[trait.driver_id] = {"choice": trait.choice, "strength": trait.strength}
+            if trait.driver_id:
+                scope[trait.driver_id] = {"choice": trait.choice, "strength": trait.strength}
         for area in session.scalars(
             select(DriverAreaPreference).where(
                 DriverAreaPreference.driver_id.in_(ids), DriverAreaPreference.mode == "AVOID"
