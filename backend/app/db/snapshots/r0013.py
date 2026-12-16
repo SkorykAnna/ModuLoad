@@ -14,25 +14,24 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Column,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
-    MetaData,
     Numeric,
     String,
-    Table,
     Text,
     UniqueConstraint,
-    Uuid,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSTZRANGE, ExcludeConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
+
+from sqlalchemy import Column, MetaData, Table, Uuid
+from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
@@ -61,10 +60,13 @@ def _in(column: str, values: tuple[str, ...], nullable: bool = False) -> str:
 
 
 def _org_fk(column: str, table: str) -> ForeignKeyConstraint:
+    # Explicit name: the convention would give two FKs of one table to the same target
+    # (e.g. tractor_id and trailer_id → vehicles) the same name.
     return ForeignKeyConstraint(
         ["organization_id", column],
         [f"{table}.organization_id", f"{table}.id"],
         ondelete="RESTRICT",
+        name=f"fk_org_{column}_{table}"[:63],
     )
 
 

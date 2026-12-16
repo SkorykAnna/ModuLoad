@@ -8,6 +8,8 @@ Revision ID: 0013_directories
 Revises: 0012_confirmations
 """
 
+import json
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.schema import CreateIndex, CreateTable, DropTable
@@ -44,6 +46,25 @@ NEW_GEOCODE_RULE = (
 )
 
 
+def literal(value: object) -> str:
+    """SQL literal that also renders in `alembic upgrade --sql` (offline) mode."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, list):
+        return "'" + json.dumps(value).replace("'", "''") + "'::jsonb"
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def insert_feature(feature: dict[str, object]) -> str:
+    columns = ", ".join(feature)
+    values = ", ".join(literal(value) for value in feature.values())
+    return f"INSERT INTO feature_definitions ({columns}) VALUES ({values})"
+
+
 def upgrade() -> None:
     # Exclusion constraints on (uuid, tstzrange) need btree_gist (a trusted extension).
     op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
@@ -68,7 +89,8 @@ def upgrade() -> None:
         op.execute(CreateTable(table))
         for index in sorted(table.indexes, key=lambda item: item.name or ""):
             op.execute(CreateIndex(index))
-    op.bulk_insert(tables["feature_definitions"], catalog_0013.FEATURES)
+    for feature in catalog_0013.FEATURES:
+        op.execute(insert_feature(feature))
 
 
 def downgrade() -> None:

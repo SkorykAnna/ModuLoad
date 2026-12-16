@@ -38,10 +38,13 @@ def _in(column: str, values: tuple[str, ...], nullable: bool = False) -> str:
 
 
 def _org_fk(column: str, table: str) -> ForeignKeyConstraint:
+    # Explicit name: the convention would give two FKs of one table to the same target
+    # (e.g. tractor_id and trailer_id → vehicles) the same name.
     return ForeignKeyConstraint(
         ["organization_id", column],
         [f"{table}.organization_id", f"{table}.id"],
         ondelete="RESTRICT",
+        name=f"fk_org_{column}_{table}"[:63],
     )
 
 
