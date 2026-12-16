@@ -28,6 +28,27 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Виправлення за рев'ю (ADR 0017) | Підтвердження pickup/delivery/POD для статусів, захист незбережених змін, стабільні ID дочірніх записів, пошукові селекти, блокування змін адмін-прав, ідемпотентний advance трекінгу, пакетні запити, спільний модуль команд; міграція 0012 | Див. зріз нижче |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
+## Зріз виправлень за рев'ю (ADR 0017) — 2026-12-16
+
+Виконано всі 11 пунктів рев'ю + згортання «Planned workflows» у меню.
+- Shipment: незбережені зміни блокують статус і попереджають при виході/reload;
+  refresh з панелей не затирає введене; CLOSED доступний після DELIVERED.
+- Статуси ACTIVE / DELIVERED / CLOSED потребують підтверджень pickup / delivery / POD
+  (`stop_confirmations`, історія виправлень); перевірка і на API, і в UI.
+- Імпортер: SUM через порожні рядки не падає (тест `test_trip_sum_over_a_blank_row…`).
+- Адмін-права: advisory lock + повторна перевірка виконавця; тест на двох
+  реальних з'єднаннях (`test_admin_concurrency.py`) — один запит 200, другий 403.
+- Стабільні ID references / stops / cargo lines; чужий ID → 422.
+- Пошукові селекти контрагентів/локацій замість перших 100; поточне значення — за ID.
+- Трекінг: `expected_progress` (повтор не просуває), маршрут сесії заморожений.
+- Пакетні запити в списку й detail shipments; спільний `app/commands.py`.
+- Документація: README/AGENTS/status актуалізовані, старі розділи позначені історичними.
+- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff/format OK, mypy OK (38 files),
+  pytest **102 passed**, migration gate (upgrade → check → downgrade до 0011 → upgrade) OK;
+  frontend eslint 0 errors (1 старий warning), tsc OK, vitest **32 passed**, build OK.
+  Скриншоти сторінки shipment (підтвердження, незбережені зміни, пошук) переглянуті.
+- `0012_confirmations` застосована на Supabase до merge (RLS увімкнено, ролі anon/authenticated без прав).
+
 ## Зріз dashboard (ADR 0016) — 2026-12-16
 
 - Міграція `0011_stats`: loaded miles вантажу, милі трипу, pay terms водія, payable charges
