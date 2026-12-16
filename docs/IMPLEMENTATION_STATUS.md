@@ -1,7 +1,7 @@
-# Стан реалізації Cubature
+# Стан реалізації ModuLoad
 
 Оновлено: **2026-12-15**. Master spec v1.0 прочитано повністю (790 рядків)
-до початкових змін. На прямий запит власниці назву змінено на **Cubature**;
+до початкових змін. На прямий запит власниці назву змінено на **ModuLoad**;
 spec v1.1 змінює branding, а не бізнес-вимоги.
 
 ## Поточний milestone
@@ -19,6 +19,7 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 2b — карта й трекінг (ADR 0009) | Координати локацій + geocoding у браузері, карта Mapbox, tracking sessions/events, симулятори MacroPoint / Trucker Tools / ELD; migration `0008_tracking` | Див. результати перевірки нижче |
 | Phase 3a — import dry run (ADR 0010) | Локальний read-only XLSX reader, профілі листів, класифікатор рядків, нормалізатори, приватний detail + звіт без значень; `python -m app.importer` | Unit tests на синтетичних книгах; реальний dry-run — запускає власниця локально |
 | Truck road routing (ADR 0011) | HERE truck routing short/fast, класи транспорту, hazmat, толи, правила регульованих вантажів; трекінг прихований в UI | Unit + PostgreSQL integration з підміненим HERE; живий виклик перевіряє власниця |
+| Адреси (ADR 0012) | Facility: street/city/state/ZIP обов'язкові, suite/dock; координати лише з US Census Geocoder; карта/маршрут лише для повних адрес; міграція 0009 | Unit + PostgreSQL integration з офлайн-геокодером |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
@@ -75,7 +76,7 @@ Codex зупинився після backend-частини (migration `0003_flee
 
 ## Що доступно власниці
 
-Cubature запущена локально: **http://127.0.0.1:5173**. Відкрите окреме Edge
+ModuLoad запущена локально: **http://127.0.0.1:5173**. Відкрите окреме Edge
 вікно з demo Admin session. Перезапуск описано в README. Backend — 127.0.0.1:8000,
 PostgreSQL — 127.0.0.1:55432. PID app processes — ignored
 `.local/local-app-processes.json`; runtime не є Windows service.

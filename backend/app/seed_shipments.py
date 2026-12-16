@@ -34,7 +34,7 @@ def seed_shipments(session: Session, organization_id: UUID, actor_id: UUID) -> N
             "stops": [
                 (
                     "PICKUP",
-                    location("location:1"),
+                    location("facility:chicago"),
                     "WINDOW",
                     "2027-01-12T08:00",
                     "2027-01-12T12:00",

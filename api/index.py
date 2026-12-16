@@ -1,4 +1,4 @@
-"""Vercel Python entrypoint for the Cubature FastAPI backend (hosted test mode)."""
+"""Vercel Python entrypoint for the ModuLoad FastAPI backend (hosted test mode)."""
 
 import sys
 from pathlib import Path

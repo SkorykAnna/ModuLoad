@@ -87,7 +87,7 @@ export function RoadRoutePanel({ shipmentId, identity, writable, mappable, onRou
   const blocked = result?.compliance.some(item => item.level === 'BLOCK');
   return <div className="road-route">
     <h3>Truck route</h3>
-    {!mappable && <p className="field-help">Every stop needs a location with coordinates before a road route can be calculated.</p>}
+    {!mappable && <p className="field-help">Truck routes need every stop at a full street address found on the map.</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {writable ? <div className="form-grid">
       <label>Vehicle type<select value={vehicleClass} onChange={event => { setVehicleClass(event.target.value); setVehicleId(''); }}>

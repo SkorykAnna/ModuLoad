@@ -9,8 +9,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
 
-from app.auth import CurrentUser, Writer
+from app.auth import CurrentUser, Principal, Writer
 from app.db.reference_models import (
     AuditEvent,
     CommandReceipt,
@@ -23,6 +24,7 @@ from app.db.reference_models import (
 )
 from app.db.session import Database
 from app.errors import ApiError
+from app.geocoding import ZIP_PATTERN, complete_address, geocode_values, is_mappable
 from app.permissions import can_write
 
 router = APIRouter(prefix="/api/v1", tags=["Reference data"])
@@ -56,29 +58,14 @@ class PartyInput(ReferenceInput):
         return sorted(set(value))
 
 
-class LocationInput(ReferenceInput):
+class LocationFields(ReferenceInput):
     kind: Literal["CITY", "FACILITY", "UNRESOLVED"]
     city: str | None = Field(default=None, max_length=100)
     state: str | None = None
     timezone: str | None = None
     address_line: str | None = Field(default=None, max_length=200)
+    address_line2: str | None = Field(default=None, max_length=100)
     postal_code: str | None = Field(default=None, max_length=10)
-    latitude: Decimal | None = Field(default=None, ge=-90, le=90, decimal_places=6)
-    longitude: Decimal | None = Field(default=None, ge=-180, le=180, decimal_places=6)
-    geocode_status: Literal["NONE", "MANUAL", "GEOCODED"] = "NONE"
-    geocode_source: str | None = Field(default=None, max_length=200)
-
-    @model_validator(mode="after")
-    def coordinates(self) -> "LocationInput":
-        self.address_line = self.address_line or None
-        self.postal_code = self.postal_code or None
-        if (self.latitude is None) != (self.longitude is None):
-            raise ValueError("Give both latitude and longitude, or neither")
-        if self.latitude is None:
-            self.geocode_status, self.geocode_source = "NONE", None
-        elif self.geocode_status == "NONE":
-            self.geocode_status = "MANUAL"
-        return self
 
     @field_validator("city")
     @classmethod
@@ -104,6 +91,32 @@ class LocationInput(ReferenceInput):
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("Use an IANA timezone or leave unknown") from None
         return value
+
+
+class LocationInput(LocationFields):
+    """Coordinates are never accepted from clients: they come from geocoding the address."""
+
+    @model_validator(mode="after")
+    def address(self) -> "LocationInput":
+        self.address_line = self.address_line or None
+        self.address_line2 = self.address_line2 or None
+        self.postal_code = self.postal_code or None
+        if self.postal_code and not ZIP_PATTERN.match(self.postal_code):
+            raise ValueError("ZIP must be 5 digits or ZIP+4 (12345 or 12345-6789)")
+        if self.kind == "FACILITY":
+            missing = [
+                label
+                for label, value in (
+                    ("street address", self.address_line),
+                    ("city", self.city),
+                    ("state", self.state),
+                    ("ZIP", self.postal_code),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError("A facility needs " + ", ".join(missing))
+        return self
 
 
 Measure = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
@@ -172,8 +185,17 @@ class PartyOutput(ReferenceOutput, PartyInput):
     pass
 
 
-class LocationOutput(ReferenceOutput, LocationInput):
-    pass
+class LocationOutput(ReferenceOutput, LocationFields):
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    geocode_status: str = "NONE"
+    geocode_source: str | None = None
+    mappable: bool = False
+
+    @model_validator(mode="after")
+    def map_state(self) -> "LocationOutput":
+        self.mappable = is_mappable(self)
+        return self
 
 
 class EquipmentOutput(ReferenceOutput, EquipmentInput):
@@ -311,6 +333,24 @@ def detail(
     return OUTPUTS[kind].model_validate(record).model_dump(mode="json")
 
 
+def locate(
+    session: Session, principal: Principal, payload: "LocationInput", record_id: UUID | None
+) -> dict[str, object]:
+    """Keeps existing coordinates while the address is unchanged; otherwise geocodes again."""
+    address = complete_address(payload)
+    if record_id is not None and address is not None:
+        current = session.scalar(
+            select(Location).where(
+                Location.id == record_id, Location.organization_id == principal.organization_id
+            )
+        )
+        if current is not None and current.geocode_status == "GEOCODED":
+            known = complete_address(current)
+            if known is not None and known.key() == address.key():
+                return {}
+    return geocode_values(address)
+
+
 def save(
     kind: Kind,
     payload: ReferenceInput,
@@ -410,6 +450,8 @@ def save(
                     "This carrier has linked resources. Keep its carrier role; "
                     "you may deactivate it.",
                 )
+    if isinstance(payload, LocationInput):
+        values.update(locate(session, principal, payload, record_id))
     record: ReferenceRecord | None
     if record_id is None:
         record = model(organization_id=principal.organization_id, origin="MANUAL", **values)

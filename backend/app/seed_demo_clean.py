@@ -31,16 +31,17 @@ def demo_id(label: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"cubature:synthetic:{label}")
 
 
-DEMO_COORDINATES = (
-    ("location:0", "41.880000", "-88.007800"),
-    ("location:1", "41.878100", "-87.629800"),
-    ("location:2", "42.331400", "-83.045800"),
-    ("location:3", "41.499300", "-81.694400"),
-    ("location:4", "33.749000", "-84.388000"),
-    ("location:5", "39.952600", "-75.165200"),
-    ("facility:lombard", "41.871000", "-88.031000"),
-    ("facility:detroit", "42.360000", "-83.070000"),
-)
+# Demo facilities sit at public civic buildings (city/village halls), not at any shipper,
+# so demo routes use real, geocodable US addresses. Coordinates were matched once with the
+# US Census Geocoder (Public_AR_Current) and are stored like any geocoded address.
+DEMO_FACILITIES = (
+    ("facility:chicago", "Chicago demo shipper", "121 N LaSalle St", "Chicago", "IL", "60602",
+     "America/Chicago", "41.883378", "-87.632335", "121 N LA SALLE ST, CHICAGO, IL, 60602"),
+    ("facility:lombard", "Lombard demo warehouse", "255 E Wilson Ave", "Lombard", "IL", "60148",
+     "America/Chicago", "41.867496", "-88.011794", "255 E WILSON AVE, LOMBARD, IL, 60148"),
+    ("facility:detroit", "Detroit demo cross-dock", "2 Woodward Ave", "Detroit", "MI", "48226",
+     "America/Detroit", "42.328935", "-83.044505", "2 WOODWARD AVE, DETROIT, MI, 48226"),
+)  # fmt: skip
 DEMO_USERS = {"demo.admin": "ADMIN", "demo.viewer": "READ_ONLY", "demo.dispatcher": "DISPATCHER"}
 
 
@@ -48,7 +49,7 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
     organization_id = demo_id("organization")
     if session.get(Organization, organization_id) is None:
         session.add(
-            Organization(id=organization_id, name="Cubature Demo", timezone="America/Chicago")
+            Organization(id=organization_id, name="ModuLoad Demo", timezone="America/Chicago")
         )
         session.flush()
     for username, role in DEMO_USERS.items():
@@ -77,7 +78,7 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
             ("Cedar Supply Demo", ["SHIPPER"]),
             ("Northstar Stores Demo", ["RECEIVER"]),
             ("Prairie Transport Demo", ["CARRIER"]),
-            ("Cubature Operations Demo", ["OPERATING_ENTITY"]),
+            ("ModuLoad Operations Demo", ["OPERATING_ENTITY"]),
         ]
     ):
         key = demo_id(f"party:{index}")
@@ -117,38 +118,29 @@ def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:
                     origin="DEMO_SYNTHETIC",
                 )
             )
-    for label, name, city, state, timezone in (
-        ("facility:lombard", "Lombard demo warehouse", "Lombard", "IL", "America/Chicago"),
-        ("facility:detroit", "Detroit demo cross-dock", "Detroit", "MI", "America/Detroit"),
-    ):
+    for (label, name, street, city, state, postal, timezone, latitude, longitude,
+         matched) in DEMO_FACILITIES:  # fmt: skip
         key = demo_id(label)
-        if session.get(Location, key) is None:
-            session.add(
-                Location(
-                    id=key,
-                    organization_id=organization_id,
-                    name=name,
-                    kind="FACILITY",
-                    city=city,
-                    state=state,
-                    timezone=timezone,
-                    notes="Synthetic demo facility; no real address.",
-                    origin="DEMO_SYNTHETIC",
-                )
+        location = session.get(Location, key)
+        if location is None:
+            location = Location(
+                id=key,
+                organization_id=organization_id,
+                name=name,
+                kind="FACILITY",
+                city=city,
+                state=state,
+                timezone=timezone,
+                notes="Synthetic demo facility at a public civic address; not a real shipper.",
+                origin="DEMO_SYNTHETIC",
             )
-    session.flush()
-    # Approximate public city centers so demo routes can be mapped. Fills only empty
-    # coordinates of synthetic records; never overwrites a user's edit.
-    for label, latitude, longitude in DEMO_COORDINATES:
-        location = session.get(Location, demo_id(label))
-        if (
-            location is not None
-            and location.origin == "DEMO_SYNTHETIC"
-            and location.latitude is None
-        ):
+            session.add(location)
+        # Fill the address of an untouched synthetic facility; never overwrite user edits.
+        if location.origin == "DEMO_SYNTHETIC" and location.address_line is None:
+            location.address_line, location.postal_code = street, postal
             location.latitude, location.longitude = Decimal(latitude), Decimal(longitude)
-            location.geocode_status = "MANUAL"
-            location.geocode_source = "Approximate city center (synthetic demo)"
+            location.geocode_status = "GEOCODED"
+            location.geocode_source = f"US Census Geocoder: {matched}"
     session.flush()
     dispatcher = demo_id("demo.dispatcher")
     if (

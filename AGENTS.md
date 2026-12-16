@@ -1,6 +1,6 @@
 # Контекст для наступної AI-сесії
 
-Назва продукту **Cubature** погоджена власницею 2026-12-15. Технічний каталог
+Назва продукту **ModuLoad** (2026-12-16, раніше Cubature) погоджена власницею. Технічний каталог
 `partial-freight-tms` та DB `tms_demo` не перейменовуються автоматично.
 
 Перед змінами прочитай **увесь** `docs/TMS_MASTER_SPEC.md`, `README.md`,
@@ -21,7 +21,8 @@
   Жодних raw values, контактів або credentials у Git, логах чи зовнішніх сервісах.
   Публічні fixtures тільки синтетичні; не робити автоматичного historical import.
 - Власниця явно дозволила тестовий стенд: GitHub SkorykAnna/ModuLoad, Vercel
-  (team ModuLoad), Supabase — див. ADR 0007. Інших external integrations,
+  (team ModuLoad), Supabase — див. ADR 0007; Mapbox (карта), HERE (маршрути,
+  ADR 0011), US Census Geocoder (адреси, ADR 0012). Інших external integrations,
   destructive migrations, reset даних або повідомлень третім особам — немає.
 - Власниця явно дозволила Python/npm dependency downloads для локальної
   інсталяції та перевірок. Не запитуй цей дозвіл повторно. Це не дозвіл

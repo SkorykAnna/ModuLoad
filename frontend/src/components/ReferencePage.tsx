@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Kind, type Page, type RecordData, type ResourceOption } from '../api/client';
 import { labels, navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
-import { geocode } from '../app/mapbox';
 
 const roles = ['BROKER', 'CUSTOMER', 'SHIPPER', 'RECEIVER', 'CARRIER', 'OPERATING_ENTITY'];
 export const measures = {
@@ -30,13 +29,13 @@ const hasOwnership = (kind: Kind) => kind === 'drivers' || kind === 'vehicles';
 
 export type FormState = {
   name: string; notes: string; active: boolean; roles: string[]; kind: string; city: string; state: string; timezone: string;
-  address_line: string; postal_code: string; latitude: string; longitude: string; geocode_status: string; geocode_source: string;
+  address_line: string; address_line2: string; postal_code: string; latitude: string; longitude: string; geocode_status: string; geocode_source: string;
   category: string; measurement_status: string; measurement_source: string; reviewed_on: string;
   ownership: string; carrier_party_id: string; profile_id: string;
 } & Record<Measure, string>;
 export const blank: FormState = {
   name: '', notes: '', active: true, roles: ['BROKER'], kind: 'UNRESOLVED', city: '', state: '', timezone: '',
-  address_line: '', postal_code: '', latitude: '', longitude: '', geocode_status: 'NONE', geocode_source: '',
+  address_line: '', address_line2: '', postal_code: '', latitude: '', longitude: '', geocode_status: 'NONE', geocode_source: '',
   category: 'UNKNOWN', measurement_status: 'UNVERIFIED', measurement_source: '', reviewed_on: '',
   ownership: 'COMPANY', carrier_party_id: '', profile_id: '',
   ...Object.fromEntries(Object.keys(measures).map(key => [key, ''])) as Record<Measure, string>,
@@ -46,7 +45,7 @@ function fromRecord(record: RecordData): FormState {
   return {
     ...blank, name: record.name, notes: text(record.notes), active: record.active, roles: record.roles ?? ['BROKER'],
     kind: record.kind ?? 'UNRESOLVED', city: text(record.city), state: text(record.state), timezone: text(record.timezone),
-    address_line: text(record.address_line), postal_code: text(record.postal_code), latitude: text(record.latitude), longitude: text(record.longitude),
+    address_line: text(record.address_line), address_line2: text(record.address_line2), postal_code: text(record.postal_code), latitude: text(record.latitude), longitude: text(record.longitude),
     geocode_status: record.geocode_status ?? 'NONE', geocode_source: text(record.geocode_source),
     category: record.category ?? 'UNKNOWN', measurement_status: record.measurement_status ?? 'UNVERIFIED',
     measurement_source: text(record.measurement_source), reviewed_on: text(record.reviewed_on),
@@ -54,16 +53,26 @@ function fromRecord(record: RecordData): FormState {
     ...Object.fromEntries(Object.keys(measures).map(key => [key, text(record[key as keyof RecordData])])) as Record<Measure, string>,
   };
 }
+/** What the dispatcher sees about map placement; coordinates come only from the address. */
+export function mapStatus(form: Pick<FormState, 'kind' | 'geocode_status' | 'geocode_source' | 'address_line' | 'city' | 'state' | 'postal_code'>): string {
+  const complete = Boolean(form.address_line && form.city && form.state && /^\d{5}(-\d{4})?$/.test(form.postal_code));
+  if (!complete) return form.kind === 'FACILITY' ? 'Enter street, city, state and ZIP: the map position is found from the full address when you save.' : 'Not on the map: maps and truck routes need a full street address.';
+  switch (form.geocode_status) {
+    case 'GEOCODED': return `On the map. Matched: ${form.geocode_source.replace('US Census Geocoder: ', '')}. Changing the address finds it again on save.`;
+    case 'NOT_FOUND': return 'Address not found: check the street number, street name and ZIP, then save again.';
+    case 'FAILED': return 'The address lookup did not answer. Save again to retry.';
+    default: return 'The map position is found from this address when you save.';
+  }
+}
+
 export function buildPayload(kind: Kind, form: FormState): Record<string, unknown> {
   const base = { name: form.name, notes: form.notes || null, active: form.active };
   if (kind === 'parties') return { ...base, roles: form.roles };
   if (kind === 'locations') {
-    const located = form.latitude.trim() !== '' && form.longitude.trim() !== '';
+    // Coordinates are never sent: the server geocodes the full street address (ADR 0012).
     return { ...base, kind: form.kind, city: form.city || null, state: form.state || null, timezone: form.timezone || null,
-      address_line: form.address_line || null, postal_code: form.postal_code || null,
-      latitude: form.latitude.trim() || null, longitude: form.longitude.trim() || null,
-      geocode_status: located ? (form.geocode_status === 'GEOCODED' ? 'GEOCODED' : 'MANUAL') : 'NONE',
-      geocode_source: located && form.geocode_status === 'GEOCODED' ? form.geocode_source || null : null };
+      address_line: form.address_line.trim() || null, address_line2: form.address_line2.trim() || null,
+      postal_code: form.postal_code.trim() || null };
   }
   const equipment = hasMeasures(kind) ? {
     category: form.category, measurement_status: form.measurement_status,
@@ -155,18 +164,6 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
       setDirty(true); dirtyRef.current = true; key.current = crypto.randomUUID();
     } catch (problem) { setError(errorMessage(problem)); }
   }
-  const [geocoding, setGeocoding] = useState(false);
-  async function findCoordinates() {
-    const query = [form.address_line, form.city, form.state, form.postal_code].filter(Boolean).join(', ') || form.name;
-    if (!query.trim()) return;
-    setGeocoding(true); setError('');
-    try {
-      const found = await geocode(query);
-      if (!found) setError('No match for this address. Enter coordinates manually.');
-      else { setForm(previous => ({ ...previous, latitude: found.latitude, longitude: found.longitude, geocode_status: 'GEOCODED', geocode_source: `Mapbox: ${found.label}`.slice(0, 200) })); setDirty(true); dirtyRef.current = true; key.current = crypto.randomUUID(); }
-    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Address search failed.'); }
-    finally { setGeocoding(false); }
-  }
   async function submit(event: FormEvent) {
     event.preventDefault(); if (!writable) return;
     setSaving(true); setError('');
@@ -187,12 +184,14 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
         {kind === 'parties' && <fieldset disabled={!writable}><legend>Party roles</legend>{roles.map(role => <label className="check-label" key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={event => change('roles', event.target.checked ? [...form.roles, role] : form.roles.filter(value => value !== role))} />{role.replaceAll('_', ' ')}</label>)}</fieldset>}
         {kind === 'locations' && <>
           <label>Location kind<select value={form.kind} disabled={!writable} onChange={event => change('kind', event.target.value)}><option value="UNRESOLVED">Unresolved</option><option value="CITY">City</option><option value="FACILITY">Facility location</option></select></label>
-          <div className="form-pair"><label>City<input value={form.city} maxLength={100} onChange={event => change('city', event.target.value)} readOnly={!writable} /></label><label>State<input value={form.state} maxLength={2} placeholder="Unknown" onChange={event => change('state', event.target.value.toUpperCase())} readOnly={!writable} /></label></div>
           <label>Time zone<input value={form.timezone} placeholder="Unknown" list="timezones" maxLength={64} onChange={event => change('timezone', event.target.value)} readOnly={!writable} /></label><datalist id="timezones"><option value="America/Chicago"/><option value="America/New_York"/><option value="America/Detroit"/><option value="America/Denver"/><option value="America/Los_Angeles"/></datalist>
-          <div className="form-pair"><label>Street address<input value={form.address_line} maxLength={200} placeholder="Optional" onChange={event => change('address_line', event.target.value)} readOnly={!writable} /></label><label>ZIP<input value={form.postal_code} maxLength={10} onChange={event => change('postal_code', event.target.value)} readOnly={!writable} /></label></div>
-          <div className="form-pair"><label>Latitude<input value={form.latitude} inputMode="decimal" placeholder="Unknown" onChange={event => { change('latitude', event.target.value); change('geocode_status', 'MANUAL'); }} readOnly={!writable} /></label><label>Longitude<input value={form.longitude} inputMode="decimal" placeholder="Unknown" onChange={event => { change('longitude', event.target.value); change('geocode_status', 'MANUAL'); }} readOnly={!writable} /></label></div>
-          {writable && <button type="button" onClick={findCoordinates} disabled={geocoding}>{geocoding ? 'Searching…' : 'Find coordinates from address'}</button>}
-          <p className="field-help">{form.geocode_status === 'GEOCODED' ? `Coordinates from address search: ${form.geocode_source || 'Mapbox'}. Check them before relying on the map.` : form.latitude ? 'Coordinates entered manually.' : 'No coordinates yet: this location cannot appear on maps.'} Use synthetic addresses only in this demo.</p>
+          {(() => { const facility = form.kind === 'FACILITY'; const need = facility ? ' (required)' : ''; return <>
+          <label>Street address{need}<input value={form.address_line} required={facility} maxLength={200} autoComplete="address-line1" placeholder="e.g. 255 E Wilson Ave" onChange={event => change('address_line', event.target.value)} readOnly={!writable} /></label>
+          <label>Suite / dock / building (optional)<input value={form.address_line2} maxLength={100} autoComplete="address-line2" placeholder="e.g. Dock 4" onChange={event => change('address_line2', event.target.value)} readOnly={!writable} /></label>
+          <div className="form-pair"><label>City{need}<input value={form.city} required={facility} maxLength={100} onChange={event => change('city', event.target.value)} readOnly={!writable} /></label><label>State{need}<input value={form.state} required={facility} maxLength={2} placeholder="IL" onChange={event => change('state', event.target.value.toUpperCase())} readOnly={!writable} /></label></div>
+          <label>ZIP{need}<input value={form.postal_code} required={facility} maxLength={10} inputMode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" placeholder="60148" onChange={event => change('postal_code', event.target.value)} readOnly={!writable} /></label>
+          </>; })()}
+          <p className="field-help" role="status">{mapStatus(form)}</p>
           <p className="field-help">Leave unknown values blank. A city reference is not a warehouse receipt or a verified facility address.</p>
         </>}
         {hasOwnership(kind) && <>

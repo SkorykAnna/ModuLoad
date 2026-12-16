@@ -16,8 +16,8 @@ const root = path.resolve(__dirname, '..');
     await page.getByLabel('Username', { exact: true }).fill('demo.admin');
     await page.getByLabel('Password', { exact: true }).fill(credentials['demo.admin']);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.getByRole('heading', { name: 'Welcome to Cubature' }).waitFor();
+    await page.getByRole('heading', { name: 'Welcome to ModuLoad' }).waitFor();
   }
-  console.log('Cubature is open in the local demo browser. No credentials printed.');
+  console.log('ModuLoad is open in the local demo browser. No credentials printed.');
   context.on('close', () => process.exit(0));
 })().catch(() => { console.error('Could not open the local demo browser. Credentials were not logged.'); process.exit(1); });

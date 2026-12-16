@@ -20,7 +20,7 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
   await page.goto('/');
   await signIn(page, 'demo.admin');
   try {
-    await expect(page.getByRole('heading', { name: 'Welcome to Cubature' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to ModuLoad' })).toBeVisible();
     await page.getByRole('navigation').getByRole('button', { name: 'Parties', exact: true }).click();
     await page.getByRole('button', { name: 'New party', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);

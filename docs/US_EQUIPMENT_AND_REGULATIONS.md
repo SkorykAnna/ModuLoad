@@ -1,6 +1,6 @@
 # US equipment та правила часу: довідкові джерела
 
-Перевірено 2026-12-15. Це source research для Cubature, не сертифікація unit,
+Перевірено 2026-12-15. Це source research для ModuLoad, не сертифікація unit,
 carrier або legal compliance. Різні model years, roof/wheelbase/body/upfit
 мають різні usable dimensions і payload; не застосовувати максимуми різних
 конфігурацій до однієї машини.

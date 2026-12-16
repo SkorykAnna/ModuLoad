@@ -49,7 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine.dispose()
 
     application = FastAPI(
-        title="Cubature demo",
+        title="ModuLoad demo",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None,
@@ -117,7 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ApiError(
                     403,
                     "ORIGIN_DENIED",
-                    "Open Cubature from its own web interface to make changes.",
+                    "Open ModuLoad from its own web interface to make changes.",
                 ),
             )
         else:

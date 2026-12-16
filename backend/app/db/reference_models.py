@@ -140,10 +140,12 @@ class Location(ReferenceRecord):
     state: Mapped[str | None] = mapped_column(String(2))
     timezone: Mapped[str | None] = mapped_column(String(64))
     address_line: Mapped[str | None] = mapped_column(String(200))
+    address_line2: Mapped[str | None] = mapped_column(String(100))
     postal_code: Mapped[str | None] = mapped_column(String(10))
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
-    # NONE: no coordinates; MANUAL: typed or picked by a user; GEOCODED: from a provider.
+    # GEOCODED: matched from the full address (ADR 0012); NOT_FOUND / FAILED: lookup gave no
+    # match / did not answer; NONE: incomplete address; MANUAL: legacy typed coordinates.
     geocode_status: Mapped[str] = mapped_column(String(10), server_default="NONE")
     geocode_source: Mapped[str | None] = mapped_column(String(200))
     __table_args__ = (
@@ -157,9 +159,13 @@ class Location(ReferenceRecord):
             name="coordinates_range",
         ),
         CheckConstraint(
-            "geocode_status IN ('NONE', 'MANUAL', 'GEOCODED') "
-            "AND (geocode_status = 'NONE') = (latitude IS NULL)",
+            "geocode_status IN ('NONE', 'MANUAL', 'GEOCODED', 'NOT_FOUND', 'FAILED') "
+            "AND (geocode_status IN ('MANUAL', 'GEOCODED')) = (latitude IS NOT NULL)",
             name="geocode_status_valid",
+        ),
+        CheckConstraint(
+            "postal_code IS NULL OR postal_code ~ '^[0-9]{5}(-[0-9]{4})?$'",
+            name="postal_code_format",
         ),
     )
 

@@ -14,6 +14,7 @@ from app.db.reference_models import Location, Vehicle
 from app.db.session import Database
 from app.db.shipment_models import ShipmentStop
 from app.errors import ApiError
+from app.geocoding import is_mappable
 from app.permissions import can_write
 from app.road_routing import (
     HAZMAT_CLASSES,
@@ -83,11 +84,17 @@ def road_route(
     points = [
         (float(loc.latitude), float(loc.longitude))
         for _, loc in rows
-        if loc is not None and loc.latitude is not None and loc.longitude is not None
+        if loc is not None
+        and is_mappable(loc)
+        and loc.latitude is not None
+        and loc.longitude is not None
     ]
     if len(rows) < 2 or len(points) != len(rows):
         raise ApiError(
-            422, "ROUTE_NOT_MAPPABLE", "Every stop needs a location with coordinates first."
+            422,
+            "ROUTE_NOT_MAPPABLE",
+            "Every stop needs a facility with a full street address (street, city, state, ZIP) "
+            "that was found on the map.",
         )
     states = [(loc.state or "") if loc is not None else "" for _, loc in rows]
 

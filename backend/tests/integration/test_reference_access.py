@@ -263,7 +263,7 @@ def test_seed_is_repeatable_and_preserves_edits(workspace):
             == second
             == {
                 "parties": 6,
-                "locations": 8,
+                "locations": 9,
                 "equipment_profiles": 3,
                 "drivers": 2,
                 "vehicles": 3,
@@ -281,7 +281,7 @@ def test_mixed_fleet_drivers_vehicles_and_carrier_links(workspace):
     broker_id = str(demo_id("party:0"))
     assert client.get("/api/v1/references/summary").json() == {
         "parties": 6,
-        "locations": 8,
+        "locations": 9,
         "equipment-profiles": 3,
         "drivers": 2,
         "vehicles": 3,
@@ -713,41 +713,49 @@ def test_simulated_tracking_follows_the_route_and_respects_roles(workspace):
     assert refused.status_code == 403
 
 
-def test_location_coordinates_are_paired_and_marked(workspace):
+def test_facility_needs_full_address_and_coordinates_come_only_from_geocoding(workspace):
     client, _ = workspace
     headers = csrf_headers(client, "demo.admin")
 
-    def post(payload):
-        return client.post(
-            "/api/v1/references/locations",
+    def send_location(payload, record_id=None):
+        return client.request(
+            "PATCH" if record_id else "POST",
+            f"/api/v1/references/locations{'/' + record_id if record_id else ''}",
             headers={**headers, "Idempotency-Key": str(uuid4())},
             json=payload,
         )
 
-    half = post({"name": "Half coords", "kind": "FACILITY", "latitude": "41.5"})
-    assert half.status_code == 422
-    manual = post(
-        {"name": "Typed coords", "kind": "FACILITY", "latitude": "41.5", "longitude": "-87.9"}
-    )
-    assert manual.status_code == 201 and manual.json()["geocode_status"] == "MANUAL"
-    geocoded = post(
-        {
-            "name": "Found by search",
-            "kind": "FACILITY",
-            "address_line": "1 Demo Way",
-            "latitude": "41.500001",
-            "longitude": "-87.900001",
-            "geocode_status": "GEOCODED",
-            "geocode_source": "mapbox",
-        }
-    )
-    assert geocoded.json()["geocode_status"] == "GEOCODED"
-    assert (
-        post({"name": "None", "kind": "CITY", "geocode_status": "GEOCODED"}).json()[
-            "geocode_status"
-        ]
-        == "NONE"
-    )
+    full = {
+        "name": "Dock A",
+        "kind": "FACILITY",
+        "address_line": "100 Main St",
+        "address_line2": "Dock 4",
+        "city": "Lombard",
+        "state": "IL",
+        "postal_code": "60148",
+    }
+    missing = send_location({**full, "postal_code": None, "address_line": ""})
+    assert missing.status_code == 422 and "street address, ZIP" in missing.text
+    assert send_location({**full, "postal_code": "6014"}).status_code == 422
+    typed = send_location({**full, "latitude": "41.5", "longitude": "-87.9"})
+    assert typed.status_code == 422  # coordinates are never accepted from the client
+
+    created = send_location(full)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["geocode_status"] == "GEOCODED" and body["mappable"] is True
+    assert body["latitude"] == "41.500000" and body["address_line2"] == "Dock 4"
+    assert body["geocode_source"] == "US Census Geocoder: 100 MAIN ST"
+
+    unchanged = send_location({**full, "notes": "gate code at office", "version": 1}, body["id"])
+    assert unchanged.json()["geocode_source"] == body["geocode_source"]
+    moved = send_location({**full, "address_line": "1 Nowhere Rd", "version": 2}, body["id"])
+    assert moved.json()["geocode_status"] == "NOT_FOUND" and moved.json()["latitude"] is None
+    assert moved.json()["mappable"] is False
+    offline = send_location({**full, "address_line": "9 Offline Ave"})
+    assert offline.json()["geocode_status"] == "FAILED"
+    city = send_location({"name": "Gary area", "kind": "CITY", "city": "Gary", "state": "IN"})
+    assert city.json()["geocode_status"] == "NONE" and city.json()["mappable"] is False
 
 
 def test_road_route_uses_truck_profile_and_never_leaks_the_key(workspace, monkeypatch):
@@ -803,6 +811,10 @@ def test_road_route_uses_truck_profile_and_never_leaks_the_key(workspace, monkey
         json={"vehicle_class": "TRACTOR", "hazmat_class": "12"},
     )
     assert bad.status_code == 422
+    draft = str(demo_id("shipment:consolidation"))  # city-level stops: no street address
+    unmapped = client.post(f"/api/v1/shipments/{draft}/road-route", headers=headers, json=body)
+    assert unmapped.status_code == 422 and unmapped.json()["code"] == "ROUTE_NOT_MAPPABLE"
+    assert client.get(f"/api/v1/shipments/{draft}/tracking").json()["route_mappable"] is False
     viewer = csrf_headers(client, "demo.viewer")
     denied = client.post(f"/api/v1/shipments/{booked}/road-route", headers=viewer, json=body)
     assert denied.status_code == 403

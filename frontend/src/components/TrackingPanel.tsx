@@ -107,7 +107,7 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
     <div className="record-form">
       {TRACKING_ENABLED && <p className="notice">MacroPoint, Trucker Tools and ELD here are <strong>simulators</strong> that produce provider-shaped updates along straight lines between stops. They are not real GPS, road routing, or HOS data.</p>}
       {error && <p role="alert" className="error-banner">{error}</p>}
-      {!overview.route_mappable ? <p className="field-help">Add coordinates to every stop location (Locations → Find coordinates) to see the route on the map.</p>
+      {!overview.route_mappable ? <p className="field-help">Every stop needs a facility with a full street address (street, city, state, ZIP) found by the address lookup. Open Locations, complete the address and save.</p>
         : !mapboxToken ? <p className="field-help">Mapbox is not configured for this deployment (VITE_MAPBOX_TOKEN).</p>
         : <div ref={container} className="map-box" role="img" aria-label={`Route map: ${overview.route.map(stop => stop.name).join(' to ')}`} />}
       {mapError && <p role="alert" className="error-banner">{mapError}</p>}

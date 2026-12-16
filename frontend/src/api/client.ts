@@ -7,7 +7,7 @@ export type RecordData = {
   id: string; name: string; notes: string | null; active: boolean; origin: string;
   version: number; updated_at: string; roles?: string[]; kind?: string;
   city?: string | null; state?: string | null; timezone?: string | null;
-  address_line?: string | null; postal_code?: string | null; latitude?: string | null; longitude?: string | null; geocode_status?: string; geocode_source?: string | null;
+  address_line?: string | null; address_line2?: string | null; postal_code?: string | null; mappable?: boolean; latitude?: string | null; longitude?: string | null; geocode_status?: string; geocode_source?: string | null;
   nominal_length_in?: string | null; internal_length_in?: string | null;
   internal_width_in?: string | null; internal_height_in?: string | null;
   door_width_in?: string | null; door_height_in?: string | null; wheel_well_width_in?: string | null;
@@ -34,7 +34,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    throw new ApiError(0, 'CONNECTION_FAILED', 'Cannot reach Cubature. Check the local server and retry.');
+    throw new ApiError(0, 'CONNECTION_FAILED', 'Cannot reach ModuLoad. Check the local server and retry.');
   }
   if (response.status === 204) return undefined as T;
   const body = await response.json();

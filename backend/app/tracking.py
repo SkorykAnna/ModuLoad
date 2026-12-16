@@ -16,6 +16,7 @@ from app.db.session import Database
 from app.db.shipment_models import Shipment, ShipmentStop
 from app.db.tracking_models import TrackingEvent, TrackingSession
 from app.errors import ApiError
+from app.geocoding import is_mappable
 from app.permissions import can_write
 from app.tracking_providers import PROVIDERS, STEPS_PER_LEG, Point, simulate_step
 
@@ -52,12 +53,8 @@ def route_for(session: Session, shipment: Shipment) -> list[dict[str, Any]]:
             "sequence": stop.sequence,
             "stop_type": stop.stop_type,
             "name": location.name if location else stop.unresolved_location,
-            "latitude": str(location.latitude)
-            if location and location.latitude is not None
-            else None,
-            "longitude": str(location.longitude)
-            if location and location.longitude is not None
-            else None,
+            "latitude": str(location.latitude) if is_mappable(location) and location else None,
+            "longitude": str(location.longitude) if is_mappable(location) and location else None,
         }
         for stop, location in rows
     ]
