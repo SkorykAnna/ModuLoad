@@ -268,3 +268,43 @@ def test_dry_run_classifies_and_keeps_shareable_report_value_free(
     private = "".join(p.read_text(encoding="utf-8") for p in (out / "private").rglob("*.jsonl"))
     assert "ZEBRA FREIGHT PRIVATE" in private and "secret-pass-123" not in private
     assert json.loads((out / "shareable-report.json").read_text())["tool"]
+
+
+def test_trip_sum_over_a_blank_row_does_not_crash():
+    from app.importer.classify import RowResult
+    from app.importer.dry_run import trip_groups
+    from app.importer.xlsx import Cell
+
+    def row(n, kind, amount=None, formula=None, sum_range=None):
+        cells = (
+            {}
+            if amount is None
+            else {
+                "F": Cell(
+                    row=n, col=6, kind="number", text=str(amount), number=amount, formula=formula
+                )
+            }
+        )
+        return RowResult(
+            row=n,
+            row_type=kind,
+            confidence="HIGH",
+            evidence=[],
+            fields={},
+            ids=[],
+            stop_hint=None,
+            statuses=[],
+            group_date=None,
+            hidden=False,
+            cells=cells,
+            sum_range=sum_range,
+        )
+
+    rows = [
+        row(2, "SHIPMENT", 1000.0),
+        row(4, "SHIPMENT", 500.0),  # row 3 is blank: not in the list
+        row(5, "TRIP_SUMMARY", 1500.0, formula="SUM(F2:F4)", sum_range=("F", 2, 4)),
+    ]
+    stats = trip_groups(rows)
+    assert stats["range_includes_blank_rows"] == 1
+    assert stats["cached_total_matches_members"] == 1

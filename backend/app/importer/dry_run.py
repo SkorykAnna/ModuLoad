@@ -81,6 +81,9 @@ def trip_groups(rows: list[RowResult]) -> dict[str, int]:
         letter, start, end = row.sum_range
         members = [by_number[i] for i in range(start, end + 1) if i in by_number]
         stats["formula_backed"] += 1
+        if len(members) < end - start + 1:
+            # Blank rows are skipped by the reader; SUM over them adds nothing.
+            stats["range_includes_blank_rows"] += 1
         if any(m.row_type not in {"SHIPMENT", "MULTI_PICKUP", "MULTI_DELIVERY"} for m in members):
             stats["range_contains_non_shipment_rows"] += 1
         if end >= row.row or start > end:
@@ -88,7 +91,7 @@ def trip_groups(rows: list[RowResult]) -> dict[str, int]:
         cached = next(
             (c.number for c in row.cells.values() if c.formula and c.letter == letter), None
         )
-        member_cells = [by_number[i].cells.get(letter) for i in range(start, end + 1)]
+        member_cells = [m.cells.get(letter) for m in members]
         values = [c.number for c in member_cells if c is not None and c.number is not None]
         if cached is None:
             stats["cached_total_missing"] += 1

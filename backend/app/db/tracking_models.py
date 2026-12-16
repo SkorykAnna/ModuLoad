@@ -41,6 +41,8 @@ class TrackingSession(Base):
     vehicle_id: Mapped[UUID | None] = mapped_column()
     # Simulator progress; real adapters would keep a provider cursor instead.
     progress: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Route frozen when tracking starts; later stop edits do not move a running session.
+    route: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB)
     simulated: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     started_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

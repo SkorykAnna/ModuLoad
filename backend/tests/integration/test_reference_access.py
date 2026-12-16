@@ -687,18 +687,26 @@ def test_simulated_tracking_follows_the_route_and_respects_roles(workspace):
         f"/api/v1/shipments/{booked}/tracking", headers=headers, json={"provider": "ELD_SIM"}
     )
     assert second.status_code == 409
-    for _ in range(session["steps_total"] + 1):
-        result = client.post(
-            f"/api/v1/shipments/{booked}/tracking/{session['id']}/advance", headers=headers
+
+    def advance(seen):
+        return client.post(
+            f"/api/v1/shipments/{booked}/tracking/{session['id']}/advance",
+            headers=headers,
+            json={"expected_progress": seen},
         )
+
+    for step in range(session["steps_total"] + 1):
+        result = advance(step)
         assert result.status_code == 200
+        if step == 2:  # a retry after a lost response must not move the truck again
+            retried = advance(step)
+            assert retried.json()["sessions"][0]["progress"] == 3
+            assert len(retried.json()["events"]) == len(result.json()["events"])
     events = result.json()["events"]
     arrivals = [event["stop_id"] for event in events if event["event_type"] == "ARRIVED"]
     assert arrivals == [stop["stop_id"] for stop in result.json()["route"]]
     assert len({event["external_id"] for event in events}) == len(events)
-    done = client.post(
-        f"/api/v1/shipments/{booked}/tracking/{session['id']}/advance", headers=headers
-    )
+    done = advance(session["steps_total"] + 1)
     assert done.status_code == 409 and done.json()["code"] == "TRACKING_COMPLETE"
     stopped = client.post(
         f"/api/v1/shipments/{booked}/tracking/{session['id']}/stop", headers=headers
@@ -1056,3 +1064,101 @@ def test_dashboard_week_revenue_miles_rpm_drivers_and_warehouse(workspace):
         "/api/v1/dashboard", params={"period": "week", "today": "2027-03-01"}
     ).json()
     assert outside["current"]["loads"] == 0 and outside["current"]["rpm"] is None
+
+
+def test_saving_keeps_child_ids_and_status_needs_real_confirmations(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    created = send(client, "POST", "/api/v1/shipments", headers, shipment_payload()).json()
+    ref_ids = sorted(r["id"] for r in created["references"])
+    line_ids = sorted(c["id"] for c in created["cargo_lines"])
+
+    def as_payload(item, **changes):
+        index = {stop["id"]: i for i, stop in enumerate(item["stops"])}
+        body = shipment_payload(
+            references=[
+                {k: r[k] for k in ("id", "ref_type", "raw_value", "issuer_party_id")}
+                for r in item["references"]
+            ],
+            stops=[
+                {**stop_in, "id": stop["id"]}
+                for stop_in, stop in zip(shipment_payload()["stops"], item["stops"], strict=True)
+            ],
+            cargo_lines=[
+                {
+                    "id": c["id"],
+                    "pickup_stop": index[c["pickup_stop_id"]],
+                    "delivery_stop": index[c["delivery_stop_id"]],
+                    "commodity": c["commodity"],
+                    "quantity": c["quantity"],
+                    "pallets": c["pallets"],
+                }
+                for c in item["cargo_lines"]
+            ],
+            version=item["version"],
+        )
+        body.update(changes)
+        return body
+
+    edited = send(
+        client,
+        "PUT",
+        f"/api/v1/shipments/{created['id']}",
+        headers,
+        as_payload(created, notes="Gate code at dock 4"),
+    )
+    assert edited.status_code == 200, edited.text
+    edited = edited.json()
+    assert sorted(r["id"] for r in edited["references"]) == ref_ids
+    assert sorted(c["id"] for c in edited["cargo_lines"]) == line_ids
+    foreign = as_payload(edited)
+    foreign["cargo_lines"][0]["id"] = str(uuid4())
+    assert (
+        send(client, "PUT", f"/api/v1/shipments/{created['id']}", headers, foreign).status_code
+        == 422
+    )
+
+    def status(item, target):
+        return send(
+            client,
+            "POST",
+            f"/api/v1/shipments/{item['id']}/status",
+            headers,
+            {"status": target, "version": item["version"]},
+        )
+
+    booked = status(edited, "BOOKED").json()
+    refused = status(booked, "ACTIVE")
+    assert refused.status_code == 409 and refused.json()["code"] == "CONFIRMATION_REQUIRED"
+
+    def confirm(item, position, event, **extra):
+        stop = item["stops"][position]
+        return send(
+            client,
+            "POST",
+            f"/api/v1/shipments/{item['id']}/stops/{stop['id']}/confirmations",
+            headers,
+            {"event": event, "local_time": "2026-12-01T09:15", "version": item["version"], **extra},
+        )
+
+    assert confirm(booked, 0, "DELIVERED").status_code == 422  # a pickup stop
+    picked = confirm(booked, 0, "PICKED_UP")
+    assert picked.status_code == 200, picked.text
+    active = status(picked.json(), "ACTIVE").json()
+    assert active["status"] == "ACTIVE"
+    early = confirm(active, 2, "DELIVERED")  # pickup 2 (Lombard) not confirmed yet
+    assert early.status_code == 409
+    both = confirm(active, 1, "PICKED_UP").json()
+    future = confirm(both, 2, "DELIVERED", local_time="2030-01-01T10:00")
+    assert future.status_code == 422 and future.json()["code"] == "FUTURE_TIME"
+    delivered_stop = confirm(both, 2, "DELIVERED").json()
+    assert delivered_stop["stops"][2]["confirmations"][0]["event"] == "DELIVERED"
+    delivered = status(delivered_stop, "DELIVERED").json()
+    no_pod = status(delivered, "CLOSED")
+    assert no_pod.status_code == 409 and "POD" in no_pod.json()["message"]
+    with_pod = confirm(delivered, 2, "DELIVERED", pod_reference="POD 8812").json()
+    assert len(with_pod["stops"][2]["confirmations"]) == 1  # replaced, history kept
+    closed = status(with_pod, "CLOSED").json()
+    assert closed["status"] == "CLOSED"
+    listed = client.get("/api/v1/shipments", params={"q": created["internal_ref"]}).json()
+    assert listed["items"][0]["pickups"] == 2 and listed["items"][0]["references"]

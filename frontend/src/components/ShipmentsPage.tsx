@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
@@ -6,8 +6,10 @@ import { TrackingPanel } from './TrackingPanel';
 import { RateconImport } from './RateconImport';
 import { FacilityPicker } from './FacilityPicker';
 import { DispatchPanel } from './DispatchPanel';
+import { rememberRecord, SearchSelect, useRecords } from './SearchSelect';
+import { StopConfirmations } from './StopConfirmations';
 import {
-  blankCargo, blankShipment, blankStop, draftFrom, moveStop, removeStop, shipmentPayload,
+  blankCargo, blankShipment, blankStop, draftFrom, evidenceMissing, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
 } from './shipmentModel';
 
@@ -68,39 +70,52 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
 function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
   const [detail, setDetail] = useState<ShipmentDetail | null>(null);
   const [draft, setDraft] = useState<ShipmentDraft>(blankShipment);
-  const [parties, setParties] = useState<RecordData[]>([]);
-  const [locations, setLocations] = useState<RecordData[]>([]);
   const [loading, setLoading] = useState(id !== 'new');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [history, setHistory] = useState<{ stop: number; rows: Record<string, string | number | boolean | null>[] } | null>(null);
   const key = useRef(crypto.randomUUID());
-  const editable = canWrite(identity, 'shipments') && (!detail || ['DRAFT', 'BOOKED', 'ACTIVE'].includes(detail.status));
+  const writer = canWrite(identity, 'shipments');
+  const editable = writer && (!detail || ['DRAFT', 'BOOKED', 'ACTIVE'].includes(detail.status));
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
-      request<Page>('/references/parties?limit=100', { signal: controller.signal }),
-      request<Page>('/references/locations?limit=100', { signal: controller.signal }),
-      id === 'new' ? Promise.resolve(null) : request<ShipmentDetail>(`/shipments/${id}`, { signal: controller.signal }),
-    ]).then(([partyPage, locationPage, loaded]) => {
-      setParties(partyPage.items); setLocations(locationPage.items);
+    (id === 'new' ? Promise.resolve(null) : request<ShipmentDetail>(`/shipments/${id}`, { signal: controller.signal })).then(loaded => {
       if (loaded) { setDetail(loaded); setDraft(draftFrom(loaded)); }
     }).catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id]);
 
+  // Unsaved changes: compare with what the server last returned.
+  const baseline = useMemo(() => JSON.stringify(detail ? draftFrom(detail) : blankShipment()), [detail]);
+  const dirty = JSON.stringify(draft) !== baseline;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('This shipment has unsaved changes. Leave and discard them?')) event.preventDefault(); };
+    const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('moduload:before-navigate', guard);
+    window.addEventListener('beforeunload', unload);
+    return () => { window.removeEventListener('moduload:before-navigate', guard); window.removeEventListener('beforeunload', unload); };
+  }, []);
+  const known = useRecords('locations', draft.stops.map(stop => stop.location_id));
+  useRecords('parties', [draft.booking_party_id, ...draft.references.map(ref => ref.issuer_party_id)]);
+  const knownLocations = draft.stops.map(stop => known.get(stop.location_id)).filter((item): item is RecordData => Boolean(item));
+
   const update = (next: ShipmentDraft) => { setDraft(next); setSaved(''); key.current = crypto.randomUUID(); };
+  /** Reload from the server; typed-in changes are kept, never overwritten. */
   async function refresh() {
     if (!detail) return;
-    try { const loaded = await request<ShipmentDetail>(`/shipments/${detail.id}`); setDetail(loaded); setDraft(draftFrom(loaded)); }
+    try { const loaded = await request<ShipmentDetail>(`/shipments/${detail.id}`); setDetail(loaded); if (!dirtyRef.current) setDraft(draftFrom(loaded)); }
     catch (problem) { setError(errorMessage(problem)); }
   }
+  function adopt(result: ShipmentDetail) { setDetail(result); if (!dirtyRef.current) setDraft(draftFrom(result)); }
+  function discard() { if (detail && window.confirm('Discard your unsaved changes?')) { setDraft(draftFrom(detail)); setSaved(''); } }
   const setStop = (position: number, patch: Partial<ShipmentDraft['stops'][number]>) => update({ ...draft, stops: draft.stops.map((stop, index) => index === position ? { ...stop, ...patch } : stop) });
   const setAppointment = (position: number, patch: Partial<AppointmentDraft>) => setStop(position, { appointment: { ...draft.stops[position].appointment, ...patch } });
-  const locationName = (stopId: string) => locations.find(location => location.id === stopId)?.name;
+  const locationName = (locationId: string) => known.get(locationId)?.name;
 
   function pickFacility(position: number, location: RecordData) {
     const appointment = draft.stops[position].appointment;
@@ -115,17 +130,19 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
         body: JSON.stringify(shipmentPayload(draft, detail?.version)),
       });
       setDetail(result); setDraft(draftFrom(result)); setSaved(`Saved ${result.internal_ref}.`); key.current = crypto.randomUUID();
-      if (id === 'new') navigate('shipments', { id: result.id });
+      if (id === 'new') { dirtyRef.current = false; navigate('shipments', { id: result.id }); }
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
   }
   async function transition(status: string) {
     if (!detail) return;
+    if (dirty) { setError('Save or discard your changes before changing the status.'); return; }
     if (status === 'CANCELLED' && !window.confirm(`Cancel ${detail.internal_ref}? This cannot be undone.`)) return;
     setBusy(true); setError('');
     try {
       const result = await request<ShipmentDetail>(`/shipments/${detail.id}/status`, { method: 'POST', headers: actionHeaders(identity, crypto.randomUUID()), body: JSON.stringify({ status, version: detail.version }) });
       setDetail(result); setDraft(draftFrom(result)); setSaved(`${result.internal_ref} is now ${title(result.status).toLowerCase()}.`);
+      window.scrollTo({ top: 0 });
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
   }
@@ -150,10 +167,12 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
   return <>
     <button className="link-button" onClick={() => navigate('shipments')}>&larr; All shipments</button>
     <div className="page-heading"><div><p className="eyebrow">{detail ? title(detail.status) : 'New shipment'}</p><h1>{detail?.internal_ref ?? 'New shipment'}</h1></div>
-      {detail && editable && <div className="row-actions">{(transitions[detail.status] ?? []).map(status => <button key={status} className={status === 'CANCELLED' ? '' : 'primary'} disabled={busy || (status === 'BOOKED' && detail.readiness.length > 0)} onClick={() => transition(status)}>{status === 'CANCELLED' ? 'Cancel shipment' : `Mark ${title(status).toLowerCase()}`}</button>)}<button onClick={cloneShipment} disabled={busy}>Clone</button></div>}
+      {detail && writer && <div className="row-actions">{(transitions[detail.status] ?? []).map(status => <button key={status} className={status === 'CANCELLED' ? '' : 'primary'} title={dirty ? 'Save or discard your changes first' : evidenceMissing(detail, status) ?? undefined} disabled={busy || dirty || (status === 'BOOKED' && detail.readiness.length > 0) || Boolean(evidenceMissing(detail, status))} onClick={() => transition(status)}>{status === 'CANCELLED' ? 'Cancel shipment' : `Mark ${title(status).toLowerCase()}`}</button>)}<button onClick={cloneShipment} disabled={busy}>Clone</button></div>}
     </div>
     {error && <p role="alert" className="error-banner">{error}</p>}
     {saved && <p role="status" className="success-banner">{saved}</p>}
+    {dirty && detail && <p role="status" className="notice unsaved-notice">You have unsaved changes. Save them before changing the status or leaving this page.</p>}
+    {detail && ['BOOKED', 'ACTIVE', 'DELIVERED'].includes(detail.status) && <StopConfirmations shipment={detail} identity={identity} writable={writer} blocked={dirty} names={known} onChanged={adopt} />}
     {detail && detail.readiness.length > 0 && <div className="notice"><strong>Not ready to book yet</strong><ul>{detail.readiness.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
     {detail && detail.possible_duplicates.length > 0 && <div className="notice warning-notice"><strong>Possible duplicate — please review</strong><p>The same reference exists on: {detail.possible_duplicates.map(dupe => <button key={dupe.shipment_id + dupe.raw_value} className="link-button" onClick={() => navigate('shipments', { id: dupe.shipment_id })}>{dupe.internal_ref} ({refTypes[dupe.ref_type]} {dupe.raw_value})</button>)}</p></div>}
     {detail && <DispatchPanel shipment={detail} identity={identity} writable={editable || detail.status === 'BOOKED' || detail.status === 'ACTIVE'} onChanged={refresh} />}
@@ -164,7 +183,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
       <section className="panel"><div className="panel-heading"><h2>Commercial</h2></div><div className="record-form">
         <div className="form-grid">
           <label>Service type<select value={draft.service_type} onChange={event => update({ ...draft, service_type: event.target.value })}>{Object.entries(services).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          <label>Booked by<select value={draft.booking_party_id} onChange={event => update({ ...draft, booking_party_id: event.target.value })}><option value="">Not set</option>{parties.map(party => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label>
+          <div className="field-block"><span className="field-label">Booked by</span><SearchSelect kind="parties" label="Booked by" emptyLabel="Not set" value={draft.booking_party_id} disabled={!editable || busy} onChange={party => update({ ...draft, booking_party_id: party })} /></div>
           <label>Consolidation allowed<select value={draft.consolidation_permission} onChange={event => update({ ...draft, consolidation_permission: event.target.value as '' })}><option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></label>
           <label>Split allowed<select value={draft.split_permission} onChange={event => update({ ...draft, split_permission: event.target.value as '' })}><option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></label>
         </div>
@@ -172,7 +191,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
           {draft.references.map((ref, index) => <div className="form-row" key={index}>
             <select aria-label="Reference type" value={ref.ref_type} onChange={event => update({ ...draft, references: draft.references.map((item, i) => i === index ? { ...item, ref_type: event.target.value } : item) })}>{Object.entries(refTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
             <input aria-label="Reference value" required maxLength={100} value={ref.raw_value} onChange={event => update({ ...draft, references: draft.references.map((item, i) => i === index ? { ...item, raw_value: event.target.value } : item) })} />
-            <select aria-label="Issued by" value={ref.issuer_party_id} onChange={event => update({ ...draft, references: draft.references.map((item, i) => i === index ? { ...item, issuer_party_id: event.target.value } : item) })}><option value="">Issuer unknown</option>{parties.map(party => <option key={party.id} value={party.id}>{party.name}</option>)}</select>
+            <SearchSelect kind="parties" label="Issued by" emptyLabel="Issuer unknown" value={ref.issuer_party_id} disabled={!editable || busy} onChange={party => update({ ...draft, references: draft.references.map((item, i) => i === index ? { ...item, issuer_party_id: party } : item) })} />
             <button type="button" onClick={() => update({ ...draft, references: draft.references.filter((_, i) => i !== index) })}>Remove</button>
           </div>)}
           <button type="button" onClick={() => update({ ...draft, references: [...draft.references, { ref_type: 'BROKER_LOAD', raw_value: '', issuer_party_id: draft.booking_party_id }] })}>Add reference</button>
@@ -190,8 +209,8 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
           <div className="stop-main">
             <label className="stop-type">Type<select value={stop.stop_type} onChange={event => setStop(position, { stop_type: event.target.value as 'PICKUP' })}><option value="PICKUP">Pickup</option><option value="DELIVERY">Delivery</option></select></label>
             <div className="stop-facility"><span className="field-label">Facility</span>
-              <FacilityPicker key={stop.location_id || `empty-${position}`} value={stop.location_id} known={locations} identity={identity} writable={editable}
-                onPick={location => { setLocations(current => current.some(item => item.id === location.id) ? current : [...current, location]); pickFacility(position, location); }} />
+              <FacilityPicker key={stop.location_id || `empty-${position}`} value={stop.location_id} known={knownLocations} identity={identity} writable={editable}
+                onPick={location => { rememberRecord(location); pickFacility(position, location); }} />
               {!stop.location_id && stop.unresolved_location && <p className="field-help">Written on the order: “{stop.unresolved_location}”. Pick or create the facility to save its full address.</p>}
             </div>
           </div>
@@ -231,7 +250,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
           <p className="field-help">Blank means unknown. Quantities are never summed or guessed across pickups.</p>
         </div>
       </section>
-      {editable && <div className="form-actions sticky-actions"><span>{detail ? `Version ${detail.version}` : 'Not saved yet'}</span><button className="primary">{busy ? 'Saving…' : detail ? 'Save changes' : 'Create shipment'}</button></div>}
+      {editable && <div className="form-actions sticky-actions"><span>{detail ? `Version ${detail.version}` : 'Not saved yet'}</span>{detail && dirty && <button type="button" onClick={discard} disabled={busy}>Discard changes</button>}<button className="primary" disabled={busy || (Boolean(detail) && !dirty)}>{busy ? 'Saving…' : detail ? (dirty ? 'Save changes' : 'Saved') : 'Create shipment'}</button></div>}
     </fieldset></form>
   </>;
 }

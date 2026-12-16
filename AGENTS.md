@@ -38,12 +38,9 @@
 
 Не додавай runtime-модулі майбутніх фаз як удавано готові функції.
 
-Поточний зріз Phase 1: локальний PostgreSQL 17.12 у ignored `.local/postgres/`,
-міграції до `0002_references` застосовані; `0003_fleet` (carriers/drivers/vehicles)
-написана, але ще не застосована й не перевірена — див. status.
-Local sessions, demo Admin/Read-only, довідники parties/locations/equipment/drivers/vehicles.
-DB gate пройдений; уся Phase 1 ще не завершена. Повні результати — у status.
-Власниця попросила підготувати локальну БД і робочий UI; інсталяція вже виконана.
-Не повторюй bootstrap/reset. Для restart: `scripts/local_postgres.py start`.
+Поточний стан — `docs/IMPLEMENTATION_STATUS.md` (таблиця milestone + останні зрізи);
+старі розділи там позначені як історичні. Hosted-стенд: moduload.vercel.app (Supabase);
+міграції на Supabase застосовуються ДО merge в main, бо health перевіряє SCHEMA_REVISION.
+Локально: `scripts/local_postgres.py start`; не повторюй bootstrap/reset.
 Паролі лише в `.local/demo-accounts.json` та `.env`; не друкуй у tool output.
 Явний `python -m app.seed_demo_clean` зберігає existing edits. Excel не імпортовано.

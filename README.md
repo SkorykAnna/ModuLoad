@@ -1,9 +1,20 @@
 # ModuLoad
 
-Локальний навчальний прототип Partial Freight TMS. Поточний зріз Phase 1 уже
-дозволяє увійти, створити й відредагувати контрагентів, локації та профілі
-обладнання. Дані зберігаються в PostgreSQL і залишаються після refresh/restart.
-Перевезення, складські операції та рейси ще не реалізовані.
+Навчальний прототип Partial Freight TMS для США: partials, multi-PU/DEL,
+консолідація, змішаний флот. Тестовий стенд: **https://moduload.vercel.app**
+(Vercel + Supabase, лише синтетичні дані); локальний запуск — нижче.
+
+Що вже працює (деталі й перевірки — у status):
+- довідники parties / locations (повна адреса → координати) / equipment / drivers / vehicles;
+- shipments: references, multi-PU/DEL, appointment revisions, cargo lines, статуси
+  з підтвердженнями pickup/delivery/POD, rate con PDF → чернетка;
+- trips: confirmed/planned вантажі, завантаженість, заміна водія, TONU, нарахування;
+- truck routing (HERE), карта (Mapbox);
+- головна: тиждень/місяць — милі, RPM, диспетчери, водії, склад;
+- users/roles, теми Light/Dark/System.
+
+Ще не реалізовано: склад (receipt/inventory), локальні задачі, фінанси, імпорт історії
+з Excel (є лише локальний dry-run), реальний трекінг (прихований симулятор).
 
 Вимоги: [master spec](docs/TMS_MASTER_SPEC.md). Фактичні результати й наступні
 gates: [implementation status](docs/IMPLEMENTATION_STATUS.md).
@@ -154,11 +165,11 @@ Raw XLSX у `data/raw/` незмінні, ignored; audit reports у ignored `dat
 - `backend/app/`: API, auth, reference data, models, explicit seed.
 - `backend/alembic/`: additive PostgreSQL migrations.
 - `backend/tests/`: unit та реальні PostgreSQL integration tests.
-- `frontend/src/`: login, overview, три довідники.
+- `frontend/src/`: React UI (overview dashboard, довідники, shipments, trips, users).
 - `frontend/e2e/`: browser scenario.
 - `scripts/`: local setup, PostgreSQL, browser launcher, workbook discovery.
 - `.local/`: ignored runtime, DB, logs, credentials, browser profile.
 
 PyCharm interpreter: `.venv/Scripts/python.exe`; working directory — project root.
 Перед наступною сесією прочитати [AGENTS.md](AGENTS.md), увесь spec, status і ADR.
-Наступний етап — решта Phase 1; Phase 2 shipments ще не розпочата.
+Наступні кроки — у розділі «Обмеження та наступні кроки» status.

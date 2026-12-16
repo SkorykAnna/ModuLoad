@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -88,7 +88,8 @@ def overview(session: Session, shipment: Shipment) -> dict[str, Any]:
                 "vehicle_id": str(item.vehicle_id) if item.vehicle_id else None,
                 "simulated": item.simulated,
                 "progress": item.progress,
-                "steps_total": max(0, len(route) - 1) * STEPS_PER_LEG,
+                "steps_total": max(0, len(item.route if item.route is not None else route) - 1)
+                * STEPS_PER_LEG,
                 "started_at": item.started_at.isoformat(),
                 "stopped_at": item.stopped_at.isoformat() if item.stopped_at else None,
             }
@@ -185,6 +186,14 @@ def start_tracking(
     item = TrackingSession(
         organization_id=principal.organization_id,
         shipment_id=shipment.id,
+        route=[
+            {
+                "stop_id": stop["stop_id"],
+                "latitude": stop["latitude"],
+                "longitude": stop["longitude"],
+            }
+            for stop in route
+        ],
         provider=payload.provider,
         external_id=f"{shipment.internal_ref}-{uuid4().hex[:8]}",
         vehicle_id=payload.vehicle_id,
@@ -197,19 +206,43 @@ def start_tracking(
     return overview(session, shipment)
 
 
+class AdvanceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_progress: int = Field(
+        ge=0, description="The progress the client saw; makes retries safe"
+    )
+
+
+def frozen_route(session: Session, shipment: Shipment, item: TrackingSession) -> list[Point]:
+    stops = item.route if item.route is not None else route_for(session, shipment)
+    return [
+        Point(UUID(stop["stop_id"]), Decimal(stop["latitude"]), Decimal(stop["longitude"]))
+        for stop in stops
+        if stop["latitude"]
+    ]
+
+
 @router.post("/{session_id}/advance")
 def advance_tracking(
-    shipment_id: UUID, session_id: UUID, principal: Writer, session: Database
+    shipment_id: UUID,
+    session_id: UUID,
+    payload: AdvanceInput,
+    principal: Writer,
+    session: Database,
 ) -> dict[str, Any]:
-    """Simulator only: deliver the provider's next feed update, as a webhook would."""
+    """Simulator only: deliver the provider's next feed update, as a webhook would.
+
+    A retried request (same expected_progress after the step was applied) returns the
+    current state instead of advancing again.
+    """
     require_writer(principal)
     shipment = shipment_for(session, principal, shipment_id)
     item = active_session(session, principal, shipment, session_id)
-    route = [
-        Point(UUID(stop["stop_id"]), Decimal(stop["latitude"]), Decimal(stop["longitude"]))
-        for stop in route_for(session, shipment)
-        if stop["latitude"]
-    ]
+    if item.progress > payload.expected_progress:
+        return overview(session, shipment)
+    if item.progress < payload.expected_progress:
+        raise ApiError(409, "STALE_PROGRESS", "Reload tracking: this session is behind your view.")
+    route = frozen_route(session, shipment, item)
     total = (len(route) - 1) * STEPS_PER_LEG
     if item.progress > total:
         raise ApiError(
