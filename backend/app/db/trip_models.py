@@ -30,7 +30,8 @@ TRIP_NUMBERS = Sequence("trip_number_seq", metadata=Base.metadata)
 TRIP_STATUSES = ("PLANNED", "DISPATCHED", "IN_PROGRESS", "COMPLETED", "CANCELLED")
 COMMITMENTS = ("CONFIRMED", "TENTATIVE")
 CHANGE_REASONS = ("BREAKDOWN", "LOAD_SOLD", "HOS", "DRIVER_UNAVAILABLE", "OTHER")
-CHARGE_KINDS = ("LINEHAUL", "ACCESSORIAL", "TONU")
+CHARGE_KINDS = ("LINEHAUL", "ACCESSORIAL", "TONU", "WAREHOUSE", "OTHER_COST")
+DIRECTIONS = ("RECEIVABLE", "PAYABLE")
 CHARGE_SOURCES = ("MANUAL", "RATECON")
 
 
@@ -49,6 +50,8 @@ class Trip(Base):
     vehicle_id: Mapped[UUID | None] = mapped_column()
     driver_id: Mapped[UUID | None] = mapped_column()
     notes: Mapped[str | None] = mapped_column(Text)
+    # Total miles of the truck run (manual or route); driver per-mile pay uses this.
+    miles: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -68,6 +71,7 @@ class Trip(Base):
         ),
         CheckConstraint(_in("status", TRIP_STATUSES), name="status_valid"),
         CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint("miles IS NULL OR miles >= 0", name="miles_not_negative"),
     )
 
 
@@ -127,6 +131,10 @@ class ShipmentCharge(Base):
     organization_id: Mapped[UUID] = mapped_column()
     shipment_id: Mapped[UUID] = mapped_column(index=True)
     kind: Mapped[str] = mapped_column(String(20))
+    # RECEIVABLE: revenue from the broker/customer; PAYABLE: our cost (e.g. warehouse).
+    direction: Mapped[str] = mapped_column(
+        String(10), default="RECEIVABLE", server_default="RECEIVABLE"
+    )
     label: Mapped[str | None] = mapped_column(String(100))
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3), server_default="USD")
@@ -141,6 +149,11 @@ class ShipmentCharge(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint(_in("kind", CHARGE_KINDS), name="kind_valid"),
+        CheckConstraint(_in("direction", DIRECTIONS), name="direction_valid"),
+        CheckConstraint(
+            "(direction = 'PAYABLE') = (kind IN ('WAREHOUSE', 'OTHER_COST'))",
+            name="direction_matches_kind",
+        ),
         CheckConstraint(_in("source", CHARGE_SOURCES), name="source_valid"),
         CheckConstraint("currency = 'USD'", name="currency_usd"),
         CheckConstraint("amount >= 0", name="amount_not_negative"),

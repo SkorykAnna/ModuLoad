@@ -25,6 +25,16 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Трипи й диспетчинг (ADR 0015) | Trips (confirmed/planned, завантаженість), заміна водія з причиною, TONU, нарахування; rate con (кілька) у New shipment; повні facility в стопах; лого → головна; міграція 0010 | Unit + PostgreSQL integration + frontend tests |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
+## Зріз dashboard (ADR 0016) — 2026-12-16
+
+- Міграція `0011_stats`: loaded miles вантажу, милі трипу, pay terms водія, payable charges
+  (WAREHOUSE / OTHER_COST).
+- `GET /api/v1/dashboard?period=week|month`, `PUT /api/v1/shipments/{id}/miles`,
+  `PATCH /trips/{id}` приймає `miles`; rate con парсер витягує милі.
+- Головна: KPI з дельтами, графіки дохід/милі/RPM по днях (tooltip + table view),
+  таблиці диспетчерів, водіїв (заробіток за pay terms), складських витрат по вантажах.
+- Перевірки: див. запис нижче після sandbox-прогону.
+
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
 
 - `backend/app/importer/`: `xlsx.py` (безпечне читання), `normalize.py` (ID, дати,

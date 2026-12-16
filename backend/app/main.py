@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.auth import router as auth_router
 from app.config import Settings
+from app.dashboard import router as dashboard_router
 from app.db.health import build_engine, check_database
 from app.errors import ApiError
 from app.ratecon_api import router as ratecon_router
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(road_router)
     application.include_router(ratecon_router)
     application.include_router(trips_router)
+    application.include_router(dashboard_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:

@@ -155,18 +155,33 @@ class EquipmentInput(ReferenceInput):
         return self
 
 
-class DriverInput(ReferenceInput):
+class ResourceInput(ReferenceInput):
     ownership: Literal["COMPANY", "CONTRACTED"]
     carrier_party_id: UUID | None = None
 
     @model_validator(mode="after")
-    def carrier_required(self) -> "DriverInput":
+    def carrier_required(self) -> "ResourceInput":
         if self.ownership == "CONTRACTED" and self.carrier_party_id is None:
             raise ValueError("Select a carrier for a contracted resource")
         return self
 
 
-class VehicleInput(EquipmentInput, DriverInput):
+class DriverInput(ResourceInput):
+    # How the driver is paid (ADR 0016): per loaded mile ($), percent of revenue, or flat
+    # per load. Unknown stays null; dashboards then show earnings as unknown, not 0.
+    pay_type: Literal["PER_MILE", "PERCENT", "FLAT_PER_LOAD"] | None = None
+    pay_rate: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=4)
+
+    @model_validator(mode="after")
+    def pay_pair(self) -> "DriverInput":
+        if (self.pay_type is None) != (self.pay_rate is None):
+            raise ValueError("Give both the pay type and the rate, or neither")
+        if self.pay_type == "PERCENT" and self.pay_rate is not None and self.pay_rate > 100:
+            raise ValueError("A percent rate cannot exceed 100")
+        return self
+
+
+class VehicleInput(EquipmentInput, ResourceInput):
     profile_id: UUID | None = None
 
 
@@ -402,7 +417,7 @@ def save(
         return existing.response
     model = MODELS[kind]
     values = payload.model_dump(exclude={"version"})
-    if isinstance(payload, DriverInput):
+    if isinstance(payload, ResourceInput):
         current = (
             session.scalar(
                 select(model).where(

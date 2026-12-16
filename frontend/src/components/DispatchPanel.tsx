@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import { navigate } from '../app/navigation';
-import { COMMITMENT, money, TRIP_STATUS, type Dispatch, type Trip } from './tripModel';
+import { CHARGE_KIND, COMMITMENT, MILES_SOURCE, money, TRIP_STATUS, type Dispatch, type Trip } from './tripModel';
 import { DriverChangeForm, LoadBars } from './TripsPage';
 import type { ShipmentDetail } from './shipmentModel';
 
@@ -16,6 +16,7 @@ export function DispatchPanel({ shipment, identity, writable, onChanged }: { shi
   const [charge, setCharge] = useState({ kind: 'ACCESSORIAL', label: '', amount: '' });
   const [tonu, setTonu] = useState({ open: false, amount: '', notes: '' });
   const [swap, setSwap] = useState(false);
+  const [milesDraft, setMilesDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -34,7 +35,22 @@ export function DispatchPanel({ shipment, identity, writable, onChanged }: { shi
     catch (problem) { setError(errorMessage(problem)); return null; }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== shipment.id) return;
+      request<Dispatch>(`/shipments/${shipment.id}/dispatch`).then(setData).catch(() => { /* panel keeps last data */ });
+    };
+    window.addEventListener('moduload:miles-changed', refresh);
+    return () => window.removeEventListener('moduload:miles-changed', refresh);
+  }, [shipment.id]);
   const reload = async () => { const next = await call<Dispatch>(`/shipments/${shipment.id}/dispatch`, 'GET'); if (next) setData(next); };
+
+  async function saveMiles(event: FormEvent) {
+    event.preventDefault();
+    const value = milesDraft?.trim() ?? '';
+    const next = await call<Dispatch>(`/shipments/${shipment.id}/miles`, 'PUT', { miles: value === '' ? null : Number(value).toFixed(1), source: 'MANUAL' });
+    if (next) { setData(next); setMilesDraft(null); }
+  }
 
   async function addToTrip() {
     const result = target === 'new'
@@ -78,17 +94,29 @@ export function DispatchPanel({ shipment, identity, writable, onChanged }: { shi
         <div className="align-end"><button type="button" className="primary" disabled={busy || !target} onClick={addToTrip}>Add to trip</button></div>
       </div> : <p className="field-help">Not on a trip.</p>}
 
+      <h3>Miles and RPM</h3>
+      <form className="miles-row" onSubmit={saveMiles}>
+        <div><span className="field-help">Loaded miles</span><strong>{data.loaded_miles ? `${Number(data.loaded_miles).toLocaleString('en-US')} mi` : 'not recorded'}</strong>{data.miles_source && <small>{MILES_SOURCE[data.miles_source]}</small>}</div>
+        <div><span className="field-help">RPM</span><strong>{data.rpm ? `$${data.rpm}` : '—'}</strong><small>revenue ÷ loaded miles</small></div>
+        {writable && (milesDraft === null
+          ? <div className="align-end"><button type="button" onClick={() => setMilesDraft(data.loaded_miles ? String(Number(data.loaded_miles)) : '')}>{data.loaded_miles ? 'Edit miles' : 'Enter miles'}</button></div>
+          : <><label>Loaded miles<input autoFocus type="number" min={0} max={20000} step="0.1" value={milesDraft} onChange={event => setMilesDraft(event.target.value)} /></label>
+            <div className="align-end row-actions"><button className="primary" disabled={busy}>Save</button><button type="button" onClick={() => setMilesDraft(null)}>Cancel</button></div></>)}
+      </form>
+      <p className="field-help">Tip: build the truck route on the map below and save its miles here in one click.</p>
+
       <h3>Rate and charges</h3>
       <table className="history-table"><thead><tr><th>Kind</th><th>Description</th><th>Amount</th><th>Source</th><th /></tr></thead>
-        <tbody>{data.charges.length === 0 ? <tr><td colSpan={5}>No rate recorded yet.</td></tr> : data.charges.map(item => <tr key={item.id} className={item.kind === 'TONU' ? 'tonu-row' : ''}>
-          <td>{item.kind === 'TONU' ? 'TONU' : item.kind === 'LINEHAUL' ? 'Linehaul' : 'Accessorial'}</td><td>{item.label ?? ''}{item.notes ? <small>{item.notes}</small> : null}</td>
-          <td>{money(item.amount)}</td><td>{item.source === 'RATECON' ? 'Rate con' : 'Manual'}</td>
+        <tbody>{data.charges.length === 0 ? <tr><td colSpan={5}>No rate recorded yet.</td></tr> : data.charges.map(item => <tr key={item.id} className={item.kind === 'TONU' ? 'tonu-row' : item.direction === 'PAYABLE' ? 'cost-row' : ''}>
+          <td>{CHARGE_KIND[item.kind]}{item.direction === 'PAYABLE' && <small>we pay</small>}</td><td>{item.label ?? ''}{item.notes ? <small>{item.notes}</small> : null}</td>
+          <td>{item.direction === 'PAYABLE' ? `−${money(item.amount)}` : money(item.amount)}</td><td>{item.source === 'RATECON' ? 'Rate con' : 'Manual'}</td>
           <td>{writable && item.kind !== 'TONU' && shipment.status !== 'CLOSED' && <button disabled={busy} onClick={async () => { const next = await call<Dispatch>(`/shipments/${shipment.id}/charges/${item.id}`, 'DELETE'); if (next) setData(next); }}>Remove</button>}</td>
         </tr>)}</tbody>
-        <tfoot><tr><td colSpan={2}><strong>Total</strong></td><td><strong>{money(data.charges_total)}</strong></td><td colSpan={2} /></tr></tfoot></table>
+        <tfoot><tr><td colSpan={2}><strong>Revenue</strong></td><td><strong>{money(data.charges_total)}</strong></td><td colSpan={2} /></tr>
+          {Number(data.costs_total) > 0 && <tr><td colSpan={2}>Costs (warehouse, other)</td><td>−{money(data.costs_total)}</td><td colSpan={2} /></tr>}</tfoot></table>
       {writable && shipment.status !== 'CLOSED' && <form className="form-grid" onSubmit={addCharge}>
-        <label>Kind<select value={charge.kind} onChange={event => setCharge({ ...charge, kind: event.target.value })}><option value="LINEHAUL">Linehaul</option><option value="ACCESSORIAL">Accessorial</option></select></label>
-        <label>Description<input maxLength={100} value={charge.label} placeholder="e.g. Detention, Lumper" onChange={event => setCharge({ ...charge, label: event.target.value })} /></label>
+        <label>Kind<select value={charge.kind} onChange={event => setCharge({ ...charge, kind: event.target.value })}><optgroup label="Revenue (broker pays us)"><option value="LINEHAUL">Linehaul</option><option value="ACCESSORIAL">Accessorial</option></optgroup><optgroup label="Cost (we pay)"><option value="WAREHOUSE">Warehouse cost</option><option value="OTHER_COST">Other cost</option></optgroup></select></label>
+        <label>Description<input maxLength={100} value={charge.label} placeholder={charge.kind === 'WAREHOUSE' ? 'e.g. Storage 3 days, cross-dock' : 'e.g. Detention, Lumper'} onChange={event => setCharge({ ...charge, label: event.target.value })} /></label>
         <label>Amount ($)<input required type="number" min={0} step="0.01" value={charge.amount} onChange={event => setCharge({ ...charge, amount: event.target.value })} /></label>
         <div className="align-end"><button disabled={busy}>Add charge</button></div>
       </form>}

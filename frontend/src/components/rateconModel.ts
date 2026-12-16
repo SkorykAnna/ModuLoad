@@ -9,7 +9,7 @@ export type ParsedStop = {
 export type ParsedRatecon = {
   references: Partial<Record<'load_number' | 'po' | 'bol' | 'pickup_number' | 'delivery_number', { value: string; source: string }>>;
   rate: { total: string | null; linehaul: string | null; accessorials: { label: string; amount: string }[]; currency: string; source: string | null };
-  equipment: string | null; commodity: string | null; weight_lb: string | null;
+  equipment: string | null; commodity: string | null; weight_lb: string | null; loaded_miles?: string | null;
   handling_units: { count: number; unit: string } | null;
   dimensions: { length: string; width: string; height: string; unit: string }[];
   stops: ParsedStop[]; issues: string[];
@@ -20,7 +20,7 @@ export type ReviewStop = {
 };
 export type Review = {
   load_number: string; po: string; bol: string; pickup_number: string; delivery_number: string;
-  commodity: string; weight_lb: string; units: string; unit: string; dims: string; equipment: string;
+  commodity: string; weight_lb: string; miles: string; units: string; unit: string; dims: string; equipment: string;
   total: string; linehaul: string; accessorials: string; stops: ReviewStop[]; issues: string[];
 };
 
@@ -30,7 +30,7 @@ export function reviewFrom(parsed: ParsedRatecon): Review {
   const ref = (key: keyof ParsedRatecon['references']) => parsed.references[key]?.value ?? '';
   return {
     load_number: ref('load_number'), po: ref('po'), bol: ref('bol'), pickup_number: ref('pickup_number'), delivery_number: ref('delivery_number'),
-    commodity: parsed.commodity ?? '', weight_lb: parsed.weight_lb ?? '',
+    commodity: parsed.commodity ?? '', weight_lb: parsed.weight_lb ?? '', miles: parsed.loaded_miles ?? '',
     units: parsed.handling_units ? String(parsed.handling_units.count) : '', unit: parsed.handling_units?.unit ?? 'PALLET',
     dims: parsed.dimensions.map(d => `${d.length}x${d.width}x${d.height} ${d.unit.toLowerCase()}`).join('; '),
     equipment: parsed.equipment ?? '', total: parsed.rate.total ?? '', linehaul: parsed.rate.linehaul ?? '',

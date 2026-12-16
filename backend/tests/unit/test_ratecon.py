@@ -80,3 +80,12 @@ def test_pdf_text_extraction_and_rejections() -> None:
         extract_text(text_pdf(["x"]))
     with pytest.raises(RateconRejected, match="4 MB"):
         extract_text(b"%PDF-" + b"0" * (4 * 1024 * 1024 + 1))
+
+
+def test_rate_con_miles():
+    from app.ratecon import parse_miles
+
+    assert parse_miles("Total Miles: 1,245\nRate $2,400") == "1245"
+    assert parse_miles("Distance - 612 mi") == "612"
+    assert parse_miles("Linehaul 850 miles loaded") == "850"
+    assert parse_miles("Rate $2,400 Weight 40,000 lb") is None

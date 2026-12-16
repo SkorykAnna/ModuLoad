@@ -60,6 +60,7 @@ class TripInput(Strict):
 class TripUpdate(Strict):
     version: int = Field(ge=1)
     status: TripStatus | None = None
+    miles: Decimal | None = Field(default=None, ge=0, le=20000, decimal_places=1)
     vehicle_id: UUID | None = None
     driver_id: UUID | None = None
     notes: str | None = Field(default=None, max_length=4000)
@@ -79,11 +80,19 @@ class DriverChangeInput(Strict):
 
 
 class ChargeInput(Strict):
-    kind: Literal["LINEHAUL", "ACCESSORIAL"]
+    kind: Literal["LINEHAUL", "ACCESSORIAL", "WAREHOUSE", "OTHER_COST"]
     label: str | None = Field(default=None, max_length=100)
     amount: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=2)
     source: Literal["MANUAL", "RATECON"] = "MANUAL"
     notes: str | None = Field(default=None, max_length=500)
+
+
+class MilesInput(Strict):
+    miles: Decimal | None = Field(ge=0, le=20000, decimal_places=1)
+    source: Literal["MANUAL", "RATECON", "ROUTE"] = "MANUAL"
+
+
+PAYABLE_KINDS = {"WAREHOUSE", "OTHER_COST"}
 
 
 class TonuInput(Strict):
@@ -290,6 +299,7 @@ def trip_detail(session: Session, trip: Trip) -> dict[str, Any]:
         "status": trip.status,
         "version": trip.version,
         "notes": trip.notes,
+        "miles": str(trip.miles) if trip.miles is not None else None,
         "vehicle": {"id": str(vehicle.id), "name": vehicle.name, "category": vehicle.category}
         if vehicle
         else None,
@@ -406,6 +416,8 @@ def update_trip(
             trip.vehicle_id = payload.vehicle_id
     if "notes" in fields:
         trip.notes = payload.notes or None
+    if "miles" in fields:
+        trip.miles = payload.miles
     if payload.status and payload.status != trip.status:
         if payload.status not in TRIP_TRANSITIONS.get(trip.status, set()):
             raise ApiError(
@@ -529,6 +541,7 @@ def charges_for(session: Session, shipment_id: UUID) -> list[dict[str, Any]]:
         {
             "id": str(c.id),
             "kind": c.kind,
+            "direction": c.direction,
             "label": c.label,
             "amount": str(c.amount),
             "currency": c.currency,
@@ -558,12 +571,20 @@ def shipment_dispatch(
     allocation = session.scalar(select(TripShipment).where(TripShipment.shipment_id == shipment.id))
     trip = session.get(Trip, allocation.trip_id) if allocation else None
     charges = charges_for(session, shipment.id)
-    total = sum((Decimal(c["amount"]) for c in charges), Decimal(0))
+    total = sum(
+        (Decimal(c["amount"]) for c in charges if c["direction"] == "RECEIVABLE"), Decimal(0)
+    )
+    costs = sum((Decimal(c["amount"]) for c in charges if c["direction"] == "PAYABLE"), Decimal(0))
+    miles = shipment.loaded_miles
     return {
         "trip": trip_detail(session, trip) if trip else None,
         "commitment": allocation.commitment if allocation else None,
         "charges": charges,
         "charges_total": str(total),
+        "costs_total": str(costs),
+        "loaded_miles": str(miles) if miles is not None else None,
+        "miles_source": shipment.miles_source,
+        "rpm": str((total / miles).quantize(Decimal("0.01"))) if miles else None,
         "load": {
             k: (str(v) if isinstance(v, Decimal) else v)
             for k, v in shipment_load(session, shipment.id).items()
@@ -584,6 +605,7 @@ def add_charge(
             organization_id=principal.organization_id,
             shipment_id=shipment.id,
             kind=payload.kind,
+            direction="PAYABLE" if payload.kind in PAYABLE_KINDS else "RECEIVABLE",
             label=payload.label or None,
             amount=payload.amount,
             source=payload.source,
@@ -644,5 +666,19 @@ def truck_order_not_used(
     shipment.version += 1
     shipment.updated_at = datetime.now(UTC)
     audit(session, principal, "shipment", shipment.id, "TONU", shipment.version)
+    session.commit()
+    return shipment_dispatch(shipment.id, principal, session)
+
+
+@router.put("/shipments/{shipment_id}/miles")
+def set_miles(
+    shipment_id: UUID, payload: MilesInput, principal: Writer, session: Database
+) -> dict[str, Any]:
+    """Loaded miles of the shipment, from the rate con, a truck route or typed in."""
+    writer_for_shipments(principal)
+    shipment = locked(session, principal, shipment_id)
+    shipment.loaded_miles = payload.miles
+    shipment.miles_source = payload.source if payload.miles is not None else None
+    audit(session, principal, "shipment", shipment.id, "MILES", shipment.version)
     session.commit()
     return shipment_dispatch(shipment.id, principal, session)

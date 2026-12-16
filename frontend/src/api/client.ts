@@ -15,6 +15,7 @@ export type RecordData = {
   floor_spots?: string | null; payload_lb?: string | null; gvwr_lb?: string | null; gcwr_lb?: string | null;
   category?: string; measurement_status?: string; measurement_source?: string | null; reviewed_on?: string | null;
   ownership?: string; carrier_party_id?: string | null; profile_id?: string | null;
+  pay_type?: string | null; pay_rate?: string | null;
 };
 export type ResourceOption = { id: string; name: string; active: boolean };
 export type Page = { items: RecordData[]; total: number; offset: number; limit: number };

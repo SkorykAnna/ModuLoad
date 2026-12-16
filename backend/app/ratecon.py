@@ -306,6 +306,23 @@ def _money(value: str) -> str:
     return f"{float(value.replace(',', '')):.2f}"
 
 
+MILES = re.compile(
+    r"\b(?:total\s+|loaded\s+|trip\s+)?(?:miles|mileage|distance)\b\s*[:#-]?\s*"
+    r"([0-9]{1,2},?[0-9]{3}|[0-9]{1,4})(?:\.\d+)?\s*(?:mi\b|miles\b)?|"
+    r"\b([0-9]{1,2},?[0-9]{3}|[0-9]{2,4})\s*(?:loaded\s+)?(?:mi|miles)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_miles(text: str) -> str | None:
+    """Loaded miles printed on the rate con ("Miles: 1,245" or "612 mi"), if any."""
+    for match in MILES.finditer(text):
+        value = int((match.group(1) or match.group(2)).replace(",", ""))
+        if 1 <= value <= 15000:
+            return str(value)
+    return None
+
+
 def parse_ratecon(text: str) -> dict[str, Any]:
     lines = [line.rstrip() for line in text.splitlines()]
     references: dict[str, dict[str, str]] = {}
@@ -368,6 +385,7 @@ def parse_ratecon(text: str) -> dict[str, Any]:
             else None
         ),
         "dimensions": dims,
+        "loaded_miles": parse_miles(joined),
         "stops": stops,
         "issues": issues,
     }

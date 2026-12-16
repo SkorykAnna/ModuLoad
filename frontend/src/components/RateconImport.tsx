@@ -75,6 +75,10 @@ export function RateconImport({ identity }: { identity: Identity }) {
         for (const charge of chargesFrom(item.review)) {
           await request(`/shipments/${shipment.id}/charges`, { method: 'POST', headers: actionHeaders(identity), body: JSON.stringify({ ...charge, source: 'RATECON' }) });
         }
+        const miles = Number(item.review.miles.replace(/,/g, ''));
+        if (item.review.miles.trim() && Number.isFinite(miles) && miles >= 0) {
+          await request(`/shipments/${shipment.id}/miles`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ miles: miles.toFixed(1), source: 'RATECON' }) });
+        }
       }
       if (created.length > 1) {
         setBusy('Putting the shipments on one trip…');
@@ -111,7 +115,7 @@ export function RateconImport({ identity }: { identity: Identity }) {
             {text('load_number', 'Load / order #')}{text('po', 'PO #')}{text('pickup_number', 'Pickup #')}{text('delivery_number', 'Delivery #')}{text('bol', 'BOL #')}
             {text('commodity', 'Commodity')}{text('units', 'Units')}
             <label>Unit<select value={review.unit} onChange={event => patch(index, { unit: event.target.value })}>{['PALLET', 'PIECE', 'CARTON', 'CRATE', 'OTHER'].map(unit => <option key={unit} value={unit}>{unit.toLowerCase()}</option>)}</select></label>
-            {text('weight_lb', 'Weight (lb)')}{text('dims', 'Dimensions', true)}{text('equipment', 'Equipment')}
+            {text('weight_lb', 'Weight (lb)')}{text('miles', 'Loaded miles')}{text('dims', 'Dimensions', true)}{text('equipment', 'Equipment')}
             {text('linehaul', 'Linehaul ($)')}{text('accessorials', 'Accessorials (label $amount; …)', true)}{text('total', 'Total rate ($)')}
           </div>
           {review.stops.map((stop, s) => <fieldset key={s} className={`ratecon-stop ${addressComplete(stop) ? '' : 'incomplete'}`}>
