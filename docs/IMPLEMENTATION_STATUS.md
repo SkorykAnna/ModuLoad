@@ -33,7 +33,11 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
   `PATCH /trips/{id}` приймає `miles`; rate con парсер витягує милі.
 - Головна: KPI з дельтами, графіки дохід/милі/RPM по днях (tooltip + table view),
   таблиці диспетчерів, водіїв (заробіток за pay terms), складських витрат по вантажах.
-- Перевірки: див. запис нижче після sandbox-прогону.
+- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff OK, mypy OK, pytest 99 passed,
+  migration gate (upgrade → check → downgrade -1 → upgrade) OK, seed OK;
+  frontend eslint 0 errors (1 старий warning), tsc OK, vitest 30 passed, build OK.
+  Скриншоти light/dark на синтетичних 22 вантажах переглянуті.
+- `0011_stats` застосована на Supabase до merge.
 
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
 
