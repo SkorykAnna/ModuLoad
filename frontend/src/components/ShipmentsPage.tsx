@@ -8,6 +8,7 @@ import { FacilityPicker } from './FacilityPicker';
 import { DispatchPanel } from './DispatchPanel';
 import { rememberRecord, SearchSelect, useRecords } from './SearchSelect';
 import { StopConfirmations } from './StopConfirmations';
+import { ShipmentFitPanel } from './ShipmentFitPanel';
 import {
   blankCargo, blankShipment, blankStop, draftFrom, evidenceMissing, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
@@ -175,6 +176,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
     {detail && ['BOOKED', 'ACTIVE', 'DELIVERED'].includes(detail.status) && <StopConfirmations shipment={detail} identity={identity} writable={writer} blocked={dirty} names={known} onChanged={adopt} />}
     {detail && detail.readiness.length > 0 && <div className="notice"><strong>Not ready to book yet</strong><ul>{detail.readiness.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
     {detail && detail.possible_duplicates.length > 0 && <div className="notice warning-notice"><strong>Possible duplicate — please review</strong><p>The same reference exists on: {detail.possible_duplicates.map(dupe => <button key={dupe.shipment_id + dupe.raw_value} className="link-button" onClick={() => navigate('shipments', { id: dupe.shipment_id })}>{dupe.internal_ref} ({refTypes[dupe.ref_type]} {dupe.raw_value})</button>)}</p></div>}
+    {detail && <ShipmentFitPanel key={`fit:${detail.id}`} shipment={detail} identity={identity} writable={writer} />}
     {detail && <DispatchPanel shipment={detail} identity={identity} writable={editable || detail.status === 'BOOKED' || detail.status === 'ACTIVE'} onChanged={refresh} />}
     {detail && <TrackingPanel key={`${detail.id}:${detail.version}`} shipmentId={detail.id} status={detail.status} identity={identity} writable={canWrite(identity, 'shipments')} />}
     {!detail && canWrite(identity, 'shipments') && <RateconImport identity={identity} />}
@@ -185,6 +187,8 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
           <label>Service type<select value={draft.service_type} onChange={event => update({ ...draft, service_type: event.target.value })}>{Object.entries(services).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <div className="field-block"><span className="field-label">Booked by</span><SearchSelect kind="parties" label="Booked by" emptyLabel="Not set" value={draft.booking_party_id} disabled={!editable || busy} onChange={party => update({ ...draft, booking_party_id: party })} /></div>
           <label>Consolidation allowed<select value={draft.consolidation_permission} onChange={event => update({ ...draft, consolidation_permission: event.target.value as '' })}><option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+          <label>Booked as<select value={draft.booking_label ?? 'UNKNOWN'} onChange={event => update({ ...draft, booking_label: event.target.value })}><option value="UNKNOWN">Unknown</option><option value="FTL">FTL</option><option value="LTL">LTL</option><option value="PARTIAL">Partial</option></select></label>
+          <label>Planned distance (mi)<input type="number" min={0} max={10000} step="0.1" value={draft.planned_distance_mi ?? ''} placeholder="Unknown" onChange={event => update({ ...draft, planned_distance_mi: event.target.value })} />{detail?.distance_source && <small className="field-help">{detail.distance_source === 'DEMO_SYNTHETIC' ? 'Synthetic demo estimate' : detail.distance_source === 'ROUTING_PROVIDER' ? 'From road routing' : 'Manual estimate'}</small>}</label>
           <label>Split allowed<select value={draft.split_permission} onChange={event => update({ ...draft, split_permission: event.target.value as '' })}><option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></label>
         </div>
         <fieldset><legend>References</legend>
@@ -244,6 +248,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
             <label>Floor spots<input type="number" min={0} step="0.01" value={line.floor_spots} placeholder="Unknown" onChange={event => set({ floor_spots: event.target.value })} /></label>
             <label>Linear in<input type="number" min={0} step="0.01" value={line.linear_in} placeholder="Unknown" onChange={event => set({ linear_in: event.target.value })} /></label>
             <label>Weight (lb)<input type="number" min={0} step="0.01" value={line.weight_lb} placeholder="Unknown" onChange={event => set({ weight_lb: event.target.value })} /></label>
+            <label>Piece L × W × H (in)<span className="dims-row"><input aria-label="Piece length (in)" type="number" min={0} step="0.1" value={line.piece_length_in ?? ''} placeholder="L" onChange={event => set({ piece_length_in: event.target.value })} /><input aria-label="Piece width (in)" type="number" min={0} step="0.1" value={line.piece_width_in ?? ''} placeholder="W" onChange={event => set({ piece_width_in: event.target.value })} /><input aria-label="Piece height (in)" type="number" min={0} step="0.1" value={line.piece_height_in ?? ''} placeholder="H" onChange={event => set({ piece_height_in: event.target.value })} /></span></label>
             <label>Stackable<select value={line.stackable} onChange={event => set({ stackable: event.target.value as '' })}><option value="">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></label>
             <label>As written<input maxLength={200} value={line.raw_quantity} placeholder="e.g. 4 plts 40ft" onChange={event => set({ raw_quantity: event.target.value })} /></label>
           </div><button type="button" onClick={() => update({ ...draft, cargo_lines: draft.cargo_lines.filter((_, i) => i !== index) })}>Remove line</button></fieldset>; })}

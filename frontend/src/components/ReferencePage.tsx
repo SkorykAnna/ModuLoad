@@ -5,12 +5,13 @@ import { canWrite } from '../app/permissions';
 
 const roles = ['BROKER', 'CUSTOMER', 'SHIPPER', 'RECEIVER', 'CARRIER', 'OPERATING_ENTITY'];
 export const measures = {
-  nominal_length_in: 'Nominal length (in)', internal_length_in: 'Internal usable length (in)', internal_width_in: 'Internal width (in)',
-  internal_height_in: 'Internal height (in)', door_width_in: 'Door opening width (in)', door_height_in: 'Door opening height (in)',
-  wheel_well_width_in: 'Width between wheel wells (in)', floor_spots: 'Floor spots', payload_lb: 'Payload limit (lb)',
+  nominal_length_in: 'Nominal length (in)', internal_length_in: 'Usable cargo length (in)', internal_width_in: 'Usable cargo width (in)',
+  internal_height_in: 'Usable cargo height (in)', door_width_in: 'Door opening width (in)', door_height_in: 'Door opening height (in)',
+  wheel_well_width_in: 'Width between wheel wells (in)', floor_spots: 'Floor spots', payload_lb: 'Payload capacity (lb)',
   gvwr_lb: 'GVWR (lb)', gcwr_lb: 'GCWR (lb)',
 } as const;
 type Measure = keyof typeof measures;
+const LEGACY: Measure[] = ['nominal_length_in', 'gvwr_lb', 'gcwr_lb'];
 export const categories: Record<string, string> = {
   UNKNOWN: 'Unknown', TRAILER: 'Trailer (e.g. 53/52 ft)', TRACTOR: 'Tractor', STRAIGHT_TRUCK: 'Straight / box truck (22–26 ft)',
   SMALL_STRAIGHT: 'Small straight', SPRINTER: 'Sprinter', CARGO_VAN: 'Cargo van',
@@ -111,7 +112,7 @@ function useOptions(source: 'carriers' | 'equipment-profiles', enabled: boolean,
   return { options, error };
 }
 
-function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id: string; identity: Identity; onSaved: (record: RecordData) => void; onClose: () => void }) {
+export function RecordEditor({ kind, id, identity, onSaved, onClose, embedded = false }: { kind: Kind; id: string; identity: Identity; onSaved: (record: RecordData) => void; onClose: () => void; embedded?: boolean }) {
   const [form, setForm] = useState<FormState>(blank);
   const [original, setOriginal] = useState<RecordData | null>(null);
   const [loading, setLoading] = useState(id !== 'new');
@@ -176,9 +177,9 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setSaving(false); }
   }
-  return <section className="editor panel" aria-labelledby="editor-title">
-    <div className="panel-heading"><div><p className="eyebrow">{id === 'new' ? 'New record' : writable ? 'Record details' : 'Read-only record'}</p><h2 id="editor-title">{id === 'new' ? `New ${singular[kind]}` : original?.name ?? 'Record'}</h2></div>
-      <button aria-label="Close record" onClick={onClose}>×</button></div>
+  return <section className={embedded ? 'editor embedded-editor' : 'editor panel'} aria-labelledby="editor-title">
+    {!embedded && <div className="panel-heading"><div><p className="eyebrow">{id === 'new' ? 'New record' : writable ? 'Record details' : 'Read-only record'}</p><h2 id="editor-title">{id === 'new' ? `New ${singular[kind]}` : original?.name ?? 'Record'}</h2></div>
+      <button aria-label="Close record" onClick={onClose}>×</button></div>}
     {loading ? <p className="pad" role="status">Loading record…</p> : <form className="record-form" onSubmit={submit} ref={formRef}>
       {error && <div className="error-banner" role="alert">{error}{id !== 'new' && <button type="button" onClick={() => { if (!dirty || window.confirm('Discard changes and reload the saved record?')) { setLoading(true); setReload(value => value + 1); } }}>Reload latest</button>}</div>}
       {(original || id === 'new') && <>
@@ -220,7 +221,15 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
           </div>}
           <label>Equipment type<select value={form.category} disabled={!writable} onChange={event => change('category', event.target.value)}>{Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <p className="field-help">Nominal length (e.g. 26 ft = 312 in) and internal usable length are separate values. Straight trucks may have any internal length, typically 200–322 in. Blank means unknown. These values do not certify a safe or legal load, and the vehicle type alone does not decide HOS/ELD/CDL rules.</p>
-          {(Object.entries(measures) as [Measure, string][]).map(([field, label]) => <label key={field}>{label}<input type="number" step="0.01" min="0.01" value={form[field]} placeholder="Unknown" onChange={event => change(field, event.target.value)} readOnly={!writable} /></label>)}
+          {/* Cargo fit uses usable cargo space and payload only (plan §5.1). Nominal length and gross
+              weights stay stored for compatibility but are not cargo capacity. */}
+          <fieldset className="plain-fieldset"><legend>Cargo space and payload</legend>
+            {(Object.entries(measures) as [Measure, string][]).filter(([field]) => !LEGACY.includes(field)).map(([field, label]) => <label key={field}>{label}<input type="number" step="0.01" min="0.01" value={form[field]} placeholder="Unknown" onChange={event => change(field, event.target.value)} readOnly={!writable} /></label>)}
+          </fieldset>
+          <details className="legacy-measures"><summary>Reference measures (not cargo capacity)</summary>
+            {LEGACY.map(field => <label key={field}>{measures[field]}<input type="number" step="0.01" min="0.01" value={form[field]} placeholder="Unknown" onChange={event => change(field, event.target.value)} readOnly={!writable} /></label>)}
+            <p className="field-help">A 52 ft nominal trailer or a GVWR does not tell the usable space or payload.</p>
+          </details>
           <label>Measurement evidence<select value={form.measurement_status} disabled={!writable} onChange={event => change('measurement_status', event.target.value)}>{Object.entries(statuses).filter(([value]) => kind === 'vehicles' || value !== 'UNIT_CONFIRMED').map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           {form.measurement_status !== 'UNVERIFIED' && <div className="form-pair">
             <label>Source<input required maxLength={1000} value={form.measurement_source} placeholder="Spec sheet, URL or who measured" onChange={event => change('measurement_source', event.target.value)} readOnly={!writable} /></label>

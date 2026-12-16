@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import commands
+from app.catalog import FEATURES
 from app.auth import CurrentUser, Principal, Writer
 from app.db.directory_models import (
     STATUS_AXES,
@@ -930,11 +931,14 @@ def paginate(items: list[dict[str, Any]], offset: int, limit: int) -> dict[str, 
             "limit": limit}  # fmt: skip
 
 
+FEATURE_LABELS = {feature["code"]: feature["label"] for feature in FEATURES}
+
+
 @router.get("/directory/trucks")
 def directory_trucks(
     principal: CurrentUser,
     session: Database,
-    ownership: Literal["COMPANY", "CONTRACTED"] | None = "COMPANY",
+    ownership: Literal["COMPANY", "CONTRACTED", "ALL"] = "COMPANY",
     carrier_id: UUID | None = None,
     q: str = Query(default="", max_length=200),
     service: Literal["AVAILABLE", "MAINTENANCE", "OUT_OF_SERVICE", "UNKNOWN"] | None = None,
@@ -949,7 +953,7 @@ def directory_trucks(
 ) -> dict[str, Any]:
     at = aware(as_of) if as_of else now()
     query = select(Vehicle).where(Vehicle.organization_id == principal.organization_id)
-    if ownership:
+    if ownership != "ALL":
         query = query.where(Vehicle.ownership == ownership)
     if carrier_id:
         query = query.where(Vehicle.carrier_party_id == carrier_id)
@@ -980,7 +984,12 @@ def directory_trucks(
                 trait.presence == "YES" or trait.choice not in (None, "UNKNOWN")
             ):
                 features[trait.vehicle_id].append(
-                    {"code": trait.code, "quantity": trait.quantity, "choice": trait.choice}
+                    {
+                        "code": trait.code,
+                        "label": FEATURE_LABELS.get(trait.code, trait.code),
+                        "quantity": trait.quantity,
+                        "choice": trait.choice,
+                    }
                 )
     carriers = carrier_names(session, {v.carrier_party_id for v in vehicles if v.carrier_party_id})
     items = []
@@ -1023,7 +1032,7 @@ def directory_trucks(
 def directory_drivers(
     principal: CurrentUser,
     session: Database,
-    ownership: Literal["COMPANY", "CONTRACTED"] | None = "COMPANY",
+    ownership: Literal["COMPANY", "CONTRACTED", "ALL"] = "COMPANY",
     carrier_id: UUID | None = None,
     q: str = Query(default="", max_length=200),
     duty: Literal["RESTING", "IDLE", "DRIVING", "ON_DUTY_NOT_DRIVING", "UNKNOWN"] | None = None,
@@ -1036,7 +1045,7 @@ def directory_drivers(
 ) -> dict[str, Any]:
     at = aware(as_of) if as_of else now()
     query = select(Driver).where(Driver.organization_id == principal.organization_id)
-    if ownership:
+    if ownership != "ALL":
         query = query.where(Driver.ownership == ownership)
     if carrier_id:
         query = query.where(Driver.carrier_party_id == carrier_id)

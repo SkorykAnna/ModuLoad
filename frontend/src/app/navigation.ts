@@ -2,8 +2,10 @@ import { useSyncExternalStore } from 'react';
 import type { Kind } from '../api/client';
 
 export const labels: Record<Kind, string> = { parties: 'Parties', locations: 'Locations', 'equipment-profiles': 'Equipment Profiles', drivers: 'Drivers', vehicles: 'Vehicles' };
-export type Page = 'overview' | 'users' | 'account' | 'shipments' | 'trips' | Kind;
-export type Route = { page: Page; q: string; inactive: boolean; status: string; offset: number; id: string | null };
+export type DirectoryView = 'fleet' | 'brokers' | 'carriers' | 'facilities' | 'warehouses';
+export const directoryLabels: Record<DirectoryView, string> = { fleet: 'Company Fleet', brokers: 'Brokers', carriers: 'Carriers', facilities: 'Facilities', warehouses: 'Warehouses & Cross-docks' };
+export type Page = 'overview' | 'users' | 'account' | 'shipments' | 'trips' | DirectoryView | Kind;
+export type Route = { page: Page; q: string; inactive: boolean; status: string; offset: number; id: string | null; params: Record<string, string> };
 function subscribe(listener: () => void) {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
@@ -12,9 +14,9 @@ export function useRoute(): Route {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const params = new URLSearchParams(query);
-  const page: Page = path in labels ? path as Kind : path === 'users' || path === 'account' || path === 'shipments' || path === 'trips' ? path : 'overview';
+  const page: Page = path in labels ? path as Kind : path in directoryLabels ? path as DirectoryView : path === 'users' || path === 'account' || path === 'shipments' || path === 'trips' ? path : 'overview';
   return { page, q: params.get('q') ?? '',
-    inactive: params.get('inactive') === '1', status: params.get('status') ?? '', offset: Math.max(0, Number(params.get('offset')) || 0), id: params.get('id') };
+    inactive: params.get('inactive') === '1', status: params.get('status') ?? '', offset: Math.max(0, Number(params.get('offset')) || 0), id: params.get('id'), params: Object.fromEntries(params.entries()) };
 }
 export function navigate(page: Route['page'], params: Record<string, string> = {}) {
   if (!window.dispatchEvent(new Event('moduload:before-navigate', { cancelable: true }))) return false;

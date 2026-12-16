@@ -8,15 +8,18 @@ export type Confirmation = { event: 'PICKED_UP' | 'DELIVERED'; local_time: strin
 export type CargoDraft = {
   id?: string; pickup_stop: number; delivery_stop: number; commodity: string; quantity: string; quantity_unit: string;
   pallets: string; floor_spots: string; linear_in: string; weight_lb: string; stackable: '' | 'yes' | 'no'; raw_quantity: string; notes: string;
+  piece_length_in?: string; piece_width_in?: string; piece_height_in?: string;
 };
 export type RefDraft = { id?: string; ref_type: string; raw_value: string; issuer_party_id: string };
 export type ShipmentDraft = {
   service_type: string; booking_party_id: string; consolidation_permission: '' | 'yes' | 'no'; split_permission: '' | 'yes' | 'no';
   notes: string; references: RefDraft[]; stops: StopDraft[]; cargo_lines: CargoDraft[];
+  booking_label?: string; planned_distance_mi?: string;
 };
 export type ShipmentDetail = {
   id: string; internal_ref: string; status: string; service_type: string; booking_party_id: string | null;
   consolidation_permission: boolean | null; split_permission: boolean | null; notes: string | null; origin: string; version: number;
+  booking_label?: string; planned_distance_mi?: string | null; distance_source?: string | null;
   references: { id: string; ref_type: string; raw_value: string; issuer_party_id: string | null }[];
   stops: {
     confirmations?: Confirmation[];
@@ -24,7 +27,7 @@ export type ShipmentDetail = {
     instructions: string | null; service_duration_min: number | null;
     appointment: null | { revision: number; revisions: number; kind: string; local_start: string | null; local_end: string | null; timezone: string | null; utc_start: string | null; utc_end: string | null; raw: string | null; reason: string | null };
   }[];
-  cargo_lines: { id: string; pickup_stop_id: string; delivery_stop_id: string; commodity: string | null; quantity: string | null; quantity_unit: string; pallets: string | null; floor_spots: string | null; linear_in: string | null; weight_lb: string | null; stackable: boolean | null; raw_quantity: string | null; notes: string | null }[];
+  cargo_lines: { id: string; pickup_stop_id: string; delivery_stop_id: string; commodity: string | null; quantity: string | null; quantity_unit: string; pallets: string | null; floor_spots: string | null; linear_in: string | null; weight_lb: string | null; stackable: boolean | null; raw_quantity: string | null; notes: string | null; piece_length_in?: string | null; piece_width_in?: string | null; piece_height_in?: string | null }[];
   readiness: string[]; possible_duplicates: { shipment_id: string; internal_ref: string; ref_type: string; raw_value: string }[];
 };
 
@@ -44,6 +47,7 @@ export function draftFrom(detail: ShipmentDetail): ShipmentDraft {
   return {
     service_type: detail.service_type, booking_party_id: text(detail.booking_party_id),
     consolidation_permission: tri(detail.consolidation_permission), split_permission: tri(detail.split_permission), notes: text(detail.notes),
+    booking_label: detail.booking_label ?? 'UNKNOWN', planned_distance_mi: detail.planned_distance_mi ? String(Number(detail.planned_distance_mi)) : '',
     references: detail.references.map(ref => ({ id: ref.id, ref_type: ref.ref_type, raw_value: ref.raw_value, issuer_party_id: text(ref.issuer_party_id) })),
     stops: detail.stops.map(stop => ({
       id: stop.id, stop_type: stop.stop_type, location_id: text(stop.location_id), unresolved_location: text(stop.unresolved_location),
@@ -55,6 +59,7 @@ export function draftFrom(detail: ShipmentDetail): ShipmentDraft {
       commodity: text(line.commodity), quantity: text(line.quantity), quantity_unit: line.quantity_unit, pallets: text(line.pallets),
       floor_spots: text(line.floor_spots), linear_in: text(line.linear_in), weight_lb: text(line.weight_lb), stackable: tri(line.stackable),
       raw_quantity: text(line.raw_quantity), notes: text(line.notes),
+      piece_length_in: text(line.piece_length_in ?? null), piece_width_in: text(line.piece_width_in ?? null), piece_height_in: text(line.piece_height_in ?? null),
     })),
   };
 }
@@ -70,6 +75,7 @@ export function shipmentPayload(draft: ShipmentDraft, version?: number): Record<
   return {
     service_type: draft.service_type, booking_party_id: orNull(draft.booking_party_id),
     consolidation_permission: fromTri(draft.consolidation_permission), split_permission: fromTri(draft.split_permission), notes: orNull(draft.notes),
+    booking_label: draft.booking_label || 'UNKNOWN', planned_distance_mi: orNull(draft.planned_distance_mi ?? ''),
     references: draft.references.filter(ref => ref.raw_value.trim()).map(ref => ({ ...(ref.id ? { id: ref.id } : {}), ref_type: ref.ref_type, raw_value: ref.raw_value.trim(), issuer_party_id: orNull(ref.issuer_party_id) })),
     stops: draft.stops.map(stop => ({
       ...(stop.id ? { id: stop.id } : {}), stop_type: stop.stop_type, location_id: orNull(stop.location_id),
@@ -80,6 +86,7 @@ export function shipmentPayload(draft: ShipmentDraft, version?: number): Record<
       ...(line.id ? { id: line.id } : {}), pickup_stop: line.pickup_stop, delivery_stop: line.delivery_stop, commodity: orNull(line.commodity), quantity: orNull(line.quantity),
       quantity_unit: line.quantity_unit, pallets: orNull(line.pallets), floor_spots: orNull(line.floor_spots), linear_in: orNull(line.linear_in),
       weight_lb: orNull(line.weight_lb), stackable: fromTri(line.stackable), raw_quantity: orNull(line.raw_quantity), notes: orNull(line.notes),
+      piece_length_in: orNull(line.piece_length_in ?? ''), piece_width_in: orNull(line.piece_width_in ?? ''), piece_height_in: orNull(line.piece_height_in ?? ''),
     })),
     ...(version ? { version } : {}),
   };

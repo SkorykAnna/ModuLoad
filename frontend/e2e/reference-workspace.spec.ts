@@ -41,7 +41,7 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
     await page.getByRole('navigation').getByRole('button', { name: 'Equipment Profiles', exact: true }).click();
     await page.getByRole('button', { name: 'Open DEMO_52FT', exact: true }).click();
     await expect(page.getByLabel('Nominal length (in)', { exact: true })).toHaveValue('624.00');
-    await expect(page.getByLabel('Payload limit (lb)', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Payload capacity (lb)', { exact: true })).toHaveValue('');
     mkdirSync(path.join(local, 'screenshots'), { recursive: true });
     await page.screenshot({ path: path.join(local, 'screenshots/cubature-equipment.png'), fullPage: true });
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
