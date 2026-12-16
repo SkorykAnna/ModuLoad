@@ -80,7 +80,7 @@ export function App() {
   else if (route.page === 'shipments') content = <ShipmentsPage key={`${route.id}:${route.q}:${route.status}:${route.offset}`} route={route} identity={identity} />;
   else if (route.page in directoryLabels) content = <DirectoryPage key={route.page} view={route.page as DirectoryView} route={route} identity={identity} />;
   else if (route.page === 'users') content = admin ? <UsersPage identity={identity} /> : <p role="alert" className="error-banner">Only administrators can manage users.</p>;
-  else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />;
+  else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page as Kind} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
     <aside className="sidebar"><a href="#/overview" className="brand-link" aria-label="ModuLoad home" onClick={event => { event.preventDefault(); navigate('overview'); }}><Brand /></a>

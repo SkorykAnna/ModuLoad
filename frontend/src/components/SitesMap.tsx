@@ -14,8 +14,11 @@ export function SitesMap({ sites, onOpen }: { sites: MapSite[]; onOpen: (id: str
   const theme = useAppliedTheme();
   const placed = sites.filter(site => site.latitude && site.longitude);
   const key = placed.map(site => site.id).join(',');
+  const latest = useRef({ placed, onOpen });
+  useEffect(() => { latest.current = { placed, onOpen }; });
 
   useEffect(() => {
+    const { placed, onOpen } = latest.current;
     if (!mapboxToken || !container.current || !placed.length) return;
     let cancelled = false;
     loadMapbox().then(gl => {

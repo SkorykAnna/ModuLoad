@@ -57,6 +57,7 @@ export function DirectoryPage({ view, route, identity }: { view: DirectoryView; 
 
   useEffect(() => {
     const controller = new AbortController();
+    const params = JSON.parse(paramsKey) as Record<string, string>;
     const search = new URLSearchParams({ q: route.q, offset: String(route.offset), limit: '25', include_inactive: String(route.inactive) });
     for (const name of ['ownership', 'service', 'movement', 'crew', 'feature', 'duty', 'availability', 'assigned', 'approval', 'tag', 'capability', 'fee_mode']) {
       if (params[name]) search.set(name, params[name]);

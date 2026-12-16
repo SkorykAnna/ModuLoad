@@ -68,7 +68,8 @@ export function ShipmentFitPanel({ shipment, identity, writable }: { shipment: S
   }
   function saveRequirements(event: FormEvent) {
     event.preventDefault(); if (!reqDraft) return;
-    const { exists: _exists, ...body } = reqDraft;
+    const body: Partial<Requirements> = { ...reqDraft };
+    delete body.exists;
     void act(async () => { await request(`${base}/requirements`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ ...body, notes: body.notes || null, version: requirements?.version ?? null }) }); setReqDraft(null); });
   }
   function saveAssignment(event: FormEvent) {

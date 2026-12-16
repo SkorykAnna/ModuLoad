@@ -19,8 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import commands
-from app.catalog import FEATURES
 from app.auth import CurrentUser, Principal, Writer
+from app.catalog import FEATURES
 from app.db.directory_models import (
     STATUS_AXES,
     CrewAssignment,
