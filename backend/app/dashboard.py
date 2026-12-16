@@ -160,7 +160,7 @@ def dashboard(
                 "rpm": _rpm(sum((revenue[s.id] for s in with_miles), ZERO), miles),
             }
         )
-    dispatchers.sort(key=lambda d: Decimal(d["revenue"]), reverse=True)
+    dispatchers.sort(key=lambda d: Decimal(str(d["revenue"])), reverse=True)
 
     current_ids = {s.id: s for s, _ in current_rows}
     allocations = (
@@ -227,7 +227,7 @@ def dashboard(
                 "earnings": _s(earnings) if earnings is not None else None,
             }
         )
-    driver_rows.sort(key=lambda d: Decimal(d["miles"]), reverse=True)
+    driver_rows.sort(key=lambda d: Decimal(str(d["miles"])), reverse=True)
 
     warehouse_rows = sorted(
         (
