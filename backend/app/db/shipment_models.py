@@ -51,6 +51,9 @@ class Shipment(Base):
     consolidation_permission: Mapped[bool | None] = mapped_column(Boolean)
     split_permission: Mapped[bool | None] = mapped_column(Boolean)
     notes: Mapped[str | None] = mapped_column(Text)
+    # Loaded miles of this shipment and where they came from (ADR 0016).
+    loaded_miles: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
+    miles_source: Mapped[str | None] = mapped_column(String(10))
     origin: Mapped[str] = mapped_column(String(30), server_default="MANUAL")
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
@@ -67,6 +70,12 @@ class Shipment(Base):
         CheckConstraint(_in("status", STATUSES), name="status_valid"),
         CheckConstraint(_in("service_type", SERVICE_TYPES), name="service_type_valid"),
         CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint(
+            "miles_source IS NULL OR miles_source IN ('MANUAL', 'RATECON', 'ROUTE')",
+            name="miles_source_valid",
+        ),
+        CheckConstraint("(loaded_miles IS NULL) = (miles_source IS NULL)", name="miles_pair"),
+        CheckConstraint("loaded_miles IS NULL OR loaded_miles >= 0", name="miles_not_negative"),
     )
 
 

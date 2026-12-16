@@ -988,3 +988,71 @@ def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspac
         client.get(f"/api/v1/shipments/{draft}/dispatch").json()["trip"]["trip_number"]
         == trip["trip_number"]
     )
+
+
+def test_dashboard_week_revenue_miles_rpm_drivers_and_warehouse(workspace):
+    client, session_factory = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    booked = str(demo_id("shipment:multi-pickup"))  # first pickup 2027-01-12
+    company = demo_id("driver:company")
+    with session_factory() as session:
+        session.execute(
+            text("update drivers set pay_type = 'PER_MILE', pay_rate = 0.6 where id = :id"),
+            {"id": company},
+        )
+        session.commit()
+
+    miles = client.put(
+        f"/api/v1/shipments/{booked}/miles",
+        headers=headers,
+        json={"miles": "300", "source": "RATECON"},
+    )
+    assert miles.status_code == 200 and miles.json()["loaded_miles"] == "300.0"
+    for body in (
+        {"kind": "LINEHAUL", "amount": "1450.00"},
+        {"kind": "WAREHOUSE", "label": "Cross-dock handling", "amount": "120.00"},
+    ):
+        assert (
+            client.post(
+                f"/api/v1/shipments/{booked}/charges", headers=headers, json=body
+            ).status_code
+            == 201
+        )
+    dispatch = client.get(f"/api/v1/shipments/{booked}/dispatch").json()
+    assert dispatch["charges_total"] == "1450.00" and dispatch["costs_total"] == "120.00"
+    assert dispatch["rpm"] == "4.83"
+    trip = client.post(
+        "/api/v1/trips",
+        headers=headers,
+        json={"driver_id": str(company), "shipments": [{"shipment_id": booked}]},
+    ).json()
+
+    week = client.get("/api/v1/dashboard", params={"period": "week", "today": "2027-01-14"}).json()
+    current = week["current"]
+    assert current["loads"] == 1 and current["revenue"] == "1450.00"
+    assert current["loaded_miles"] == "300.0" and current["rpm"] == "4.83"
+    assert current["warehouse_cost"] == "120.00" and current["warehouse_cost_per_load"] == "120.00"
+    assert current["driver_pay"] == "180.00"
+    assert len(week["series"]) == 7
+    day = next(d for d in week["series"] if d["date"] == "2027-01-12")
+    assert day["revenue"] == "1450.00" and day["rpm"] == "4.83"
+    assert week["dispatchers"][0]["revenue"] == "1450.00"
+    driver = week["drivers"][0]
+    assert driver["driver"] == "Demo Company Driver" and driver["miles_estimated"] is True
+    assert week["warehouse"][0]["warehouse_cost"] == "120.00"
+    assert week["previous"]["loads"] == 0
+
+    client.patch(
+        f"/api/v1/trips/{trip['id']}",
+        headers=headers,
+        json={"version": trip["version"], "miles": "320"},
+    )
+    month = client.get(
+        "/api/v1/dashboard", params={"period": "month", "today": "2027-01-20"}
+    ).json()
+    assert len(month["series"]) == 30 and month["current"]["driver_pay"] == "192.00"
+    assert month["drivers"][0]["miles_estimated"] is False
+    outside = client.get(
+        "/api/v1/dashboard", params={"period": "week", "today": "2027-03-01"}
+    ).json()
+    assert outside["current"]["loads"] == 0 and outside["current"]["rpm"] is None

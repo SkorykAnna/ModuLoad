@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kind } from '../api/client';
+import { Dashboard } from '../components/Dashboard';
 import { HealthPanel } from '../components/HealthPanel';
 import { PasswordChange } from '../components/PasswordChange';
 import { ReferencePage } from '../components/ReferencePage';
@@ -20,13 +21,11 @@ function Overview() {
     return () => controller.abort();
   }, []);
   return <>
-    <p className="eyebrow">Your local workspace</p><h1>Welcome to ModuLoad</h1>
-    <p className="intro">Start with the people, places, and equipment behind your freight operations.</p>
-    <div className="notice"><strong>Your reference workspace is ready to explore.</strong><p>Open a directory, add a record, or edit demo data. Changes are saved to the workspace database. Shipments and trips are available; inventory and finance workflows are still planned.</p></div>
+    <Dashboard />
     {error && <p role="alert" className="error-banner">{error}</p>}
+    <section className="flow-section"><p className="eyebrow">Directories</p><h2>People, places and equipment</h2></section>
     <div className="directory-cards">{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button className="directory-card" key={kind} onClick={() => navigate(kind)}><span>{label}</span><strong>{counts ? counts[kind] : '...'}</strong><small>Active records</small><span className="card-link">Open directory &rarr;</span></button>)}</div>
     <HealthPanel />
-    <section className="flow-section"><p className="eyebrow">Next operational milestones</p><h2>Shipments, physical cargo, and trips stay distinct.</h2><p className="flow-note">Reference records do not create pickups, warehouse inventory, allocations, or deliveries. The next phases will connect these workflows with verified physical events.</p></section>
   </>;
 }
 

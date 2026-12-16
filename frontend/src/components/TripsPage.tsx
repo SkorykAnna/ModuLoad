@@ -148,6 +148,7 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
         <label>Truck<select value={trip.vehicle?.id ?? ''} disabled={busy} onChange={event => act(`/trips/${trip.id}`, 'PATCH', { version: trip.version, vehicle_id: event.target.value || null })}><option value="">Not assigned</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.name} · {String(v.category ?? '').toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>
         <label>Driver<select value={trip.driver?.id ?? ''} disabled={busy} onChange={event => act(`/trips/${trip.id}`, 'PATCH', { version: trip.version, driver_id: event.target.value || null })}><option value="">Not assigned</option>{drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       </div> : <p><strong>{trip.vehicle?.name ?? 'No truck'}</strong> · {trip.driver?.name ?? 'No driver'}</p>}
+      <TripMiles trip={trip} writable={writable && trip.status !== 'CANCELLED'} busy={busy} onSave={miles => act(`/trips/${trip.id}`, 'PATCH', { version: trip.version, miles })} />
       {trip.status !== 'PLANNED' && open && writable && <DriverChangeForm trip={trip} identity={identity} onDone={setTrip} />}
       {trip.driver_changes.length > 0 && <><h3>Driver and truck changes</h3><table className="history-table"><thead><tr><th>When</th><th>Reason</th><th>From</th><th>To</th><th>Where</th><th>Notes</th></tr></thead>
         <tbody>{trip.driver_changes.map(change => <tr key={change.occurred_at + change.reason}><td>{new Date(change.occurred_at).toLocaleString()}</td><td>{REASONS[change.reason]}</td><td>{change.from_driver ?? '—'}</td><td>{change.to_driver ?? '—'}</td><td>{change.location_text ?? ''}</td><td>{change.notes ?? ''}</td></tr>)}</tbody></table></>}
@@ -180,4 +181,15 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
       </li>)}</ol>
     </section>
   </>;
+}
+
+/** Total truck miles of the run (deadhead included) — per-mile driver pay uses this. */
+function TripMiles({ trip, writable, busy, onSave }: { trip: Trip; writable: boolean; busy: boolean; onSave: (miles: string | null) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = trip.miles ? `${Number(trip.miles).toLocaleString('en-US')} mi` : 'not entered — driver pay uses the loads\' miles';
+  if (draft === null) return <p className="trip-miles">Trip miles: <strong>{shown}</strong>{writable && <button type="button" className="link-button" onClick={() => setDraft(trip.miles ? String(Number(trip.miles)) : '')}>{trip.miles ? 'Edit' : 'Enter'}</button>}</p>;
+  return <form className="form-grid" onSubmit={event => { event.preventDefault(); onSave(draft.trim() === '' ? null : Number(draft).toFixed(1)); setDraft(null); }}>
+    <label>Trip miles (all driven)<input autoFocus type="number" min={0} max={20000} step="0.1" value={draft} onChange={event => setDraft(event.target.value)} /></label>
+    <div className="align-end row-actions"><button className="primary" disabled={busy}>Save</button><button type="button" onClick={() => setDraft(null)}>Cancel</button></div>
+  </form>;
 }

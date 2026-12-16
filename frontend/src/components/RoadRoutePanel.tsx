@@ -52,6 +52,7 @@ export function RoadRoutePanel({ shipmentId, identity, writable, mappable, onRou
   const [selected, setSelected] = useState<'short' | 'fast'>('short');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [savedMiles, setSavedMiles] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,6 +86,17 @@ export function RoadRoutePanel({ shipmentId, identity, writable, mappable, onRou
 
   const classVehicles = vehicles.filter(item => !item.category || item.category === vehicleClass);
   const blocked = result?.compliance.some(item => item.level === 'BLOCK');
+  const current = result?.routes.find(route => route.mode === selected) ?? null;
+  async function saveMiles() {
+    if (!current) return;
+    setBusy(true); setError(''); setSavedMiles(false);
+    try {
+      await request(`/shipments/${shipmentId}/miles`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ miles: current.miles.toFixed(1), source: 'ROUTE' }) });
+      setSavedMiles(true);
+      window.dispatchEvent(new CustomEvent('moduload:miles-changed', { detail: shipmentId }));
+    } catch (problem) { setError(errorMessage(problem)); }
+    finally { setBusy(false); }
+  }
   return <div className="road-route">
     <h3>Truck route</h3>
     {!mappable && <p className="field-help">Truck routes need every stop at a full street address found on the map.</p>}
@@ -116,6 +128,7 @@ export function RoadRoutePanel({ shipmentId, identity, writable, mappable, onRou
         </tr>)}</tbody></table></div>
       <ul className="compliance">{result.compliance.map(item => <li key={item.code} className={`level-${item.level.toLowerCase()}`}><strong>{item.level}</strong> {item.message}</li>)}</ul>
       {blocked && <p role="alert" className="error-banner">This load cannot be dispatched on this lane as entered.</p>}
+      {writable && current && <div className="row-actions"><button type="button" disabled={busy} onClick={saveMiles}>Save {current.miles.toLocaleString('en-US')} mi as loaded miles</button>{savedMiles && <span className="field-help" role="status">Saved to the shipment.</span>}</div>}
     </>}
   </div>;
 }

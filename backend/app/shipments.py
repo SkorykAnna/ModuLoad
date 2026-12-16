@@ -340,6 +340,8 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
         "split_permission": shipment.split_permission,
         "notes": shipment.notes,
         "origin": shipment.origin,
+        "loaded_miles": str(shipment.loaded_miles) if shipment.loaded_miles is not None else None,
+        "miles_source": shipment.miles_source,
         "version": shipment.version,
         "created_at": shipment.created_at.isoformat(),
         "updated_at": shipment.updated_at.isoformat(),

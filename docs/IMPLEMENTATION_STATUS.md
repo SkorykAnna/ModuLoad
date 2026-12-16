@@ -25,6 +25,20 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Трипи й диспетчинг (ADR 0015) | Trips (confirmed/planned, завантаженість), заміна водія з причиною, TONU, нарахування; rate con (кілька) у New shipment; повні facility в стопах; лого → головна; міграція 0010 | Unit + PostgreSQL integration + frontend tests |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
+## Зріз dashboard (ADR 0016) — 2026-12-16
+
+- Міграція `0011_stats`: loaded miles вантажу, милі трипу, pay terms водія, payable charges
+  (WAREHOUSE / OTHER_COST).
+- `GET /api/v1/dashboard?period=week|month`, `PUT /api/v1/shipments/{id}/miles`,
+  `PATCH /trips/{id}` приймає `miles`; rate con парсер витягує милі.
+- Головна: KPI з дельтами, графіки дохід/милі/RPM по днях (tooltip + table view),
+  таблиці диспетчерів, водіїв (заробіток за pay terms), складських витрат по вантажах.
+- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff OK, mypy OK, pytest 99 passed,
+  migration gate (upgrade → check → downgrade -1 → upgrade) OK, seed OK;
+  frontend eslint 0 errors (1 старий warning), tsc OK, vitest 30 passed, build OK.
+  Скриншоти light/dark на синтетичних 22 вантажах переглянуті.
+- `0011_stats` застосована на Supabase до merge.
+
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
 
 - `backend/app/importer/`: `xlsx.py` (безпечне читання), `normalize.py` (ID, дати,

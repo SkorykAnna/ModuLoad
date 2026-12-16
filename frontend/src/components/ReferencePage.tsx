@@ -31,13 +31,13 @@ export type FormState = {
   name: string; notes: string; active: boolean; roles: string[]; kind: string; city: string; state: string; timezone: string;
   address_line: string; address_line2: string; postal_code: string; latitude: string; longitude: string; geocode_status: string; geocode_source: string;
   category: string; measurement_status: string; measurement_source: string; reviewed_on: string;
-  ownership: string; carrier_party_id: string; profile_id: string;
+  ownership: string; carrier_party_id: string; profile_id: string; pay_type: string; pay_rate: string;
 } & Record<Measure, string>;
 export const blank: FormState = {
   name: '', notes: '', active: true, roles: ['BROKER'], kind: 'UNRESOLVED', city: '', state: '', timezone: '',
   address_line: '', address_line2: '', postal_code: '', latitude: '', longitude: '', geocode_status: 'NONE', geocode_source: '',
   category: 'UNKNOWN', measurement_status: 'UNVERIFIED', measurement_source: '', reviewed_on: '',
-  ownership: 'COMPANY', carrier_party_id: '', profile_id: '',
+  ownership: 'COMPANY', carrier_party_id: '', profile_id: '', pay_type: '', pay_rate: '',
   ...Object.fromEntries(Object.keys(measures).map(key => [key, ''])) as Record<Measure, string>,
 };
 function fromRecord(record: RecordData): FormState {
@@ -50,6 +50,7 @@ function fromRecord(record: RecordData): FormState {
     category: record.category ?? 'UNKNOWN', measurement_status: record.measurement_status ?? 'UNVERIFIED',
     measurement_source: text(record.measurement_source), reviewed_on: text(record.reviewed_on),
     ownership: record.ownership ?? 'COMPANY', carrier_party_id: text(record.carrier_party_id), profile_id: text(record.profile_id),
+    pay_type: text(record.pay_type), pay_rate: record.pay_rate ? String(Number(record.pay_rate)) : '',
     ...Object.fromEntries(Object.keys(measures).map(key => [key, text(record[key as keyof RecordData])])) as Record<Measure, string>,
   };
 }
@@ -82,7 +83,8 @@ export function buildPayload(kind: Kind, form: FormState): Record<string, unknow
   const ownership = hasOwnership(kind) ? {
     ownership: form.ownership, carrier_party_id: form.carrier_party_id || null,
   } : {};
-  return { ...base, ...equipment, ...ownership, ...(kind === 'vehicles' ? { profile_id: form.profile_id || null } : {}) };
+  const pay = kind === 'drivers' ? { pay_type: form.pay_type || null, pay_rate: form.pay_type && form.pay_rate ? form.pay_rate : null } : {};
+  return { ...base, ...equipment, ...ownership, ...pay, ...(kind === 'vehicles' ? { profile_id: form.profile_id || null } : {}) };
 }
 function secondColumn(kind: Kind, record: RecordData): string {
   if (kind === 'parties') return record.roles?.map(role => role.replaceAll('_', ' ')).join(', ') ?? '';
@@ -201,6 +203,11 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
             {carriers.options.map(option => <option key={option.id} value={option.id}>{option.name}{option.active ? '' : ' (inactive)'}</option>)}
           </select></label>
           {carriers.error && <p className="field-help" role="alert">{carriers.error}</p>}
+          {kind === 'drivers' && <>
+            <label>Pay type<select value={form.pay_type} disabled={!writable} onChange={event => change('pay_type', event.target.value)}><option value="">Not set</option><option value="PER_MILE">Per mile ($)</option><option value="PERCENT">Percent of revenue (%)</option><option value="FLAT_PER_LOAD">Flat per load ($)</option></select></label>
+            <label>Pay rate{form.pay_type === 'PER_MILE' ? ' ($ per mile)' : form.pay_type === 'PERCENT' ? ' (%)' : form.pay_type ? ' ($ per load)' : ''}<input type="number" min="0" step="0.0001" max={form.pay_type === 'PERCENT' ? 100 : undefined} value={form.pay_rate} disabled={!writable || !form.pay_type} required={Boolean(form.pay_type)} onChange={event => change('pay_rate', event.target.value)} /></label>
+            <p className="field-help">Used for driver earnings on the overview. Leave unset when unknown; earnings then show as not set, never $0.</p>
+          </>}
           <p className="field-help">Carriers are parties with the CARRIER role. Add one under Parties first.{kind === 'drivers' ? ' Driver records hold no truck dimensions; assign a vehicle when planning a trip.' : ''}</p>
         </>}
         {hasMeasures(kind) && <>

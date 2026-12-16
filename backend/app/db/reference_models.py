@@ -259,8 +259,15 @@ class Driver(ReferenceRecord):
     __tablename__ = "drivers"
     ownership: Mapped[str] = mapped_column(String(20))
     carrier_party_id: Mapped[UUID | None] = mapped_column(index=True)
+    pay_type: Mapped[str | None] = mapped_column(String(20))
+    pay_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     __table_args__ = (
         UniqueConstraint("organization_id", "id"),
+        CheckConstraint(
+            "pay_type IS NULL OR pay_type IN ('PER_MILE', 'PERCENT', 'FLAT_PER_LOAD')",
+            name="pay_type_valid",
+        ),
+        CheckConstraint("(pay_type IS NULL) = (pay_rate IS NULL)", name="pay_pair"),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         CheckConstraint("version > 0", name="version_positive"),
         *resource_constraints(),
