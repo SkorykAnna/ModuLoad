@@ -714,7 +714,7 @@ def cancel_crew(
     return finish(session, principal, assignment, "CANCEL")
 
 
-@router.post("/resources/crew-assignments/{assignment_id}/reassign")
+@router.post("/resources/crew-assignments/{assignment_id}/reassign", status_code=201)
 def reassign_crew(
     assignment_id: UUID,
     payload: ReassignInput,
