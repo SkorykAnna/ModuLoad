@@ -505,20 +505,20 @@ def write_children(
         raise ApiError(422, "INVALID_CHILD", "The same stop is listed twice.")
 
     kept_refs = {r.id for r in payload.references if r.id}
-    for ref_id, ref in refs.items():
+    for ref_id, old_ref in refs.items():
         if ref_id not in kept_refs:
-            session.delete(ref)
-    for item in payload.references:
-        ref = refs.get(item.id) if item.id else None
+            session.delete(old_ref)
+    for ref_in in payload.references:
+        ref: ShipmentReference | None = refs.get(ref_in.id) if ref_in.id else None
         if ref is None:
             ref = ShipmentReference(
                 organization_id=shipment.organization_id, shipment_id=shipment.id
             )
             session.add(ref)
-        ref.ref_type = item.ref_type
-        ref.issuer_party_id = item.issuer_party_id
-        ref.raw_value = item.raw_value
-        ref.normalized_value = normalize_reference(item.raw_value)
+        ref.ref_type = ref_in.ref_type
+        ref.issuer_party_id = ref_in.issuer_party_id
+        ref.raw_value = ref_in.raw_value
+        ref.normalized_value = normalize_reference(ref_in.raw_value)
 
     kept_stops = {s.id for s in payload.stops if s.id}
     removed_stops = [stop for stop_id, stop in stops.items() if stop_id not in kept_stops]

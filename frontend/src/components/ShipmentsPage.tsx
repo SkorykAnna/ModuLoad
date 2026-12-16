@@ -92,7 +92,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
   const baseline = useMemo(() => JSON.stringify(detail ? draftFrom(detail) : blankShipment()), [detail]);
   const dirty = JSON.stringify(draft) !== baseline;
   const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
+  useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
   useEffect(() => {
     const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('This shipment has unsaved changes. Leave and discard them?')) event.preventDefault(); };
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };
