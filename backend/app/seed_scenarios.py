@@ -652,12 +652,13 @@ def main(argv: list[str] | None = None) -> None:
             if args.verify:
                 print(json.dumps({"dataset": DATASET, **verify(session)}))
                 return
-            transaction = session.begin()
+            # The organization check already opened the transaction (autobegin); the seed
+            # runs inside it and is committed only with --apply.
             counts = run(session, plan, args.base_date, as_of)
             if args.apply:
-                transaction.commit()
+                session.commit()
             else:
-                transaction.rollback()
+                session.rollback()
         print(json.dumps({"dataset": DATASET, "mode": "apply" if args.apply else "dry-run",
                           "base_date": args.base_date.isoformat(), "demo_as_of": as_of.isoformat(),
                           "counts": counts}))  # fmt: skip
