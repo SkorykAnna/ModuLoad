@@ -235,7 +235,7 @@ def check_resources(session: Session, principal: Principal, payload: CarrierInpu
                          (Driver, payload.second_driver_id)):  # fmt: skip
         if value is None:
             continue
-        record = session.scalar(
+        record: Any = session.scalar(
             select(model).where(
                 model.id == value, model.organization_id == principal.organization_id
             )

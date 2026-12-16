@@ -169,7 +169,7 @@ DRIVERS: list[tuple[Any, ...]] = [
     ("D09", "Indigo Demo", "RESTING", "AVAILABLE", {"ENGLISH": "NONE"}, []),
     ("D10", "Jordan Demo", "UNKNOWN", "UNAVAILABLE", {}, []),
 ]  # fmt: skip
-CREDENTIALS = {
+CREDENTIALS: dict[str, list[tuple[str, str, int | None]]] = {
     "D01": [("WORK_AUTHORIZATION", "UNKNOWN", None)],
     "D02": [("WORK_AUTHORIZATION", "US_CITIZEN", None)],
     "D03": [("WORK_AUTHORIZATION", "PERMANENT_RESIDENT", None)],
