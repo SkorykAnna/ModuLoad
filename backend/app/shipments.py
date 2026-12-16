@@ -527,9 +527,9 @@ def write_children(
             409, "STOP_REMOVAL_LOCKED", "Stops can be removed only while the shipment is a draft."
         )
     kept_lines = {c.id for c in payload.cargo_lines if c.id}
-    for line_id, line in lines.items():
+    for line_id, old_line in lines.items():
         if line_id not in kept_lines:
-            session.delete(line)
+            session.delete(old_line)
     session.flush()
 
     stop_ids: list[UUID] = []
@@ -549,7 +549,7 @@ def write_children(
         revise_appointment(session, principal, stop, item.appointment)
 
     for cargo in payload.cargo_lines:
-        line = lines.get(cargo.id) if cargo.id else None
+        line: CargoLine | None = lines.get(cargo.id) if cargo.id else None
         if line is None:
             line = CargoLine(organization_id=shipment.organization_id, shipment_id=shipment.id)
             session.add(line)
@@ -732,9 +732,12 @@ def list_shipments(
             stops_by[row[0]].append(row[1:])
         party_ids = {s.booking_party_id for s in shipments if s.booking_party_id}
         if party_ids:
-            parties = dict(
-                session.execute(select(Party.id, Party.name).where(Party.id.in_(party_ids))).all()
-            )
+            parties = {
+                party_id: name
+                for party_id, name in session.execute(
+                    select(Party.id, Party.name).where(Party.id.in_(party_ids))
+                ).tuples()
+            }
     items = []
     for shipment in shipments:
         stops = stops_by[shipment.id]
@@ -1015,12 +1018,6 @@ def confirm_stop(
         raise ApiError(
             409, "STALE_VERSION", "This shipment changed. Reload it before saving again."
         )
-    if shipment.status not in CONFIRM_ALLOWED[payload.event]:
-        raise ApiError(
-            409,
-            "INVALID_TRANSITION",
-            f"A {shipment.status.lower()} shipment cannot take this confirmation.",
-        )
     stop = session.scalar(
         select(ShipmentStop).where(
             ShipmentStop.id == stop_id, ShipmentStop.shipment_id == shipment.id
@@ -1032,6 +1029,12 @@ def confirm_stop(
     if payload.event != expected:
         raise ApiError(
             422, "WRONG_EVENT", f"A {stop.stop_type.lower()} stop is confirmed as {expected}."
+        )
+    if shipment.status not in CONFIRM_ALLOWED[payload.event]:
+        raise ApiError(
+            409,
+            "INVALID_TRANSITION",
+            f"A {shipment.status.lower()} shipment cannot take this confirmation.",
         )
     timezone = payload.timezone or session.scalar(
         select(Appointment.timezone).where(Appointment.stop_id == stop.id, Appointment.active)

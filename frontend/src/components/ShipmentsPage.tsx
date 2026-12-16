@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
+import { actionHeaders, errorMessage, request, type Identity, type RecordData } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
 import { TrackingPanel } from './TrackingPanel';
