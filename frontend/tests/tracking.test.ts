@@ -15,9 +15,12 @@ describe('tracking map data', () => {
         { id: '2', session_id: 'new', event_type: 'PING', occurred_at: '', latitude: '42.0', longitude: '-85.0', stop_id: null, eta_utc: null },
       ],
     };
-    const data = mapData(overview);
+    const data = mapData(overview, true);
     expect(data.planned.geometry.coordinates).toEqual([[-87.6, 41.8], [-83, 42.3]]);
     expect(data.trail.geometry.coordinates).toEqual([[-85, 42]]);
     expect(data.last?.id).toBe('2');
+    const parked = mapData(overview, false);
+    expect(parked.trail.geometry.coordinates).toEqual([]);
+    expect(parked.last).toBeNull();
   });
 });

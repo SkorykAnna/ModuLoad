@@ -7,14 +7,17 @@ type TrackingSession = { id: string; provider: string; label: string; status: st
 type TrackingEventRow = { id: string; session_id: string; event_type: string; occurred_at: string; latitude: string; longitude: string; stop_id: string | null; eta_utc: string | null };
 export type TrackingOverview = { route: RouteStop[]; route_mappable: boolean; providers: { code: string; label: string }[]; sessions: TrackingSession[]; events: TrackingEventRow[] };
 
+/** Tracking (MacroPoint / Trucker Tools / ELD simulators) is parked by the owner; the map stays. */
+const TRACKING_ENABLED = false;
+
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }) : '—');
 const point = (lat: string, lon: string): [number, number] => [Number(lon), Number(lat)];
 
 /** GeoJSON for the planned straight-line route and the latest session's breadcrumb. */
-export function mapData(overview: TrackingOverview) {
+export function mapData(overview: TrackingOverview, tracking = TRACKING_ENABLED) {
   const stops = overview.route.filter(stop => stop.latitude && stop.longitude);
   const current = overview.sessions[0];
-  const trail = current ? overview.events.filter(event => event.session_id === current.id) : [];
+  const trail = current && tracking ? overview.events.filter(event => event.session_id === current.id) : [];
   return {
     planned: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: stops.map(stop => point(stop.latitude!, stop.longitude!)) } },
     trail: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: trail.map(event => point(event.latitude, event.longitude)) } },
@@ -86,16 +89,16 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
   const active = overview.sessions.find(item => item.status === 'ACTIVE');
   const stopName = (id: string | null) => overview.route.find(stop => stop.stop_id === id)?.name ?? '';
   return <section className="panel tracking-panel" aria-labelledby="tracking-title">
-    <div className="panel-heading"><div><p className="eyebrow">Simulated providers</p><h2 id="tracking-title">Map &amp; tracking</h2></div></div>
+    <div className="panel-heading"><div><p className="eyebrow">{TRACKING_ENABLED ? 'Simulated providers' : 'Route'}</p><h2 id="tracking-title">{TRACKING_ENABLED ? <>Map &amp; tracking</> : 'Map'}</h2></div></div>
     <div className="record-form">
-      <p className="notice">MacroPoint, Trucker Tools and ELD here are <strong>simulators</strong> that produce provider-shaped updates along straight lines between stops. They are not real GPS, road routing, or HOS data.</p>
+      {TRACKING_ENABLED && <p className="notice">MacroPoint, Trucker Tools and ELD here are <strong>simulators</strong> that produce provider-shaped updates along straight lines between stops. They are not real GPS, road routing, or HOS data.</p>}
       {error && <p role="alert" className="error-banner">{error}</p>}
       {!overview.route_mappable ? <p className="field-help">Add coordinates to every stop location (Locations → Find coordinates) to see the route on the map.</p>
         : !mapboxToken ? <p className="field-help">Mapbox is not configured for this deployment (VITE_MAPBOX_TOKEN).</p>
         : <div ref={container} className="map-box" role="img" aria-label={`Route map: ${overview.route.map(stop => stop.name).join(' to ')}`} />}
       {mapError && <p role="alert" className="error-banner">{mapError}</p>}
-      <p className="field-help legend"><span className="dot pickup" /> Pickup <span className="dot delivery" /> Delivery <span className="dot truck" /> Last reported position · dashed: planned straight line, solid: reported trail</p>
-      {writable && (active ? <div className="row-actions">
+      <p className="field-help legend"><span className="dot pickup" /> Pickup <span className="dot delivery" /> Delivery {TRACKING_ENABLED ? <><span className="dot truck" /> Last reported position · dashed: planned straight line, solid: reported trail</> : '· dashed: straight line between stops (not a road route yet)'}</p>
+      {TRACKING_ENABLED && writable && (active ? <div className="row-actions">
         <span className="field-help">{active.label} · {active.external_id} · step {active.progress} of {active.steps_total + 1}</span>
         <button className="primary" onClick={() => act(`/${active.id}/advance`)} disabled={busy || active.progress > active.steps_total}>Receive next update</button>
         <button onClick={() => act(`/${active.id}/stop`)} disabled={busy}>Stop tracking</button>
@@ -105,7 +108,7 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
         <div className="align-end"><button className="primary" onClick={() => act('', { provider, ...(vehicle ? { vehicle_id: vehicle } : {}) })} disabled={busy || !overview.route_mappable || !['BOOKED', 'ACTIVE'].includes(status)}>Start tracking</button></div>
         {!['BOOKED', 'ACTIVE'].includes(status) && <p className="field-help">Tracking starts once the shipment is booked.</p>}
       </div>)}
-      {overview.events.length > 0 && <div className="table-scroll"><table><thead><tr><th>Time (UTC)</th><th>Event</th><th>Position</th><th>Stop</th><th>ETA next stop</th></tr></thead>
+      {TRACKING_ENABLED && overview.events.length > 0 && <div className="table-scroll"><table><thead><tr><th>Time (UTC)</th><th>Event</th><th>Position</th><th>Stop</th><th>ETA next stop</th></tr></thead>
         <tbody>{[...overview.events].reverse().slice(0, 12).map(event => <tr key={event.id}><td>{fmt(event.occurred_at)}</td><td>{event.event_type}</td><td>{Number(event.latitude).toFixed(3)}, {Number(event.longitude).toFixed(3)}</td><td>{stopName(event.stop_id)}</td><td>{fmt(event.eta_utc)}</td></tr>)}</tbody></table></div>}
     </div>
   </section>;
