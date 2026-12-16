@@ -156,10 +156,10 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
     {saved && <p role="status" className="success-banner">{saved}</p>}
     {detail && detail.readiness.length > 0 && <div className="notice"><strong>Not ready to book yet</strong><ul>{detail.readiness.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
     {detail && detail.possible_duplicates.length > 0 && <div className="notice warning-notice"><strong>Possible duplicate — please review</strong><p>The same reference exists on: {detail.possible_duplicates.map(dupe => <button key={dupe.shipment_id + dupe.raw_value} className="link-button" onClick={() => navigate('shipments', { id: dupe.shipment_id })}>{dupe.internal_ref} ({refTypes[dupe.ref_type]} {dupe.raw_value})</button>)}</p></div>}
+    {detail && <DispatchPanel shipment={detail} identity={identity} writable={editable || detail.status === 'BOOKED' || detail.status === 'ACTIVE'} onChanged={refresh} />}
     {detail && <TrackingPanel key={`${detail.id}:${detail.version}`} shipmentId={detail.id} status={detail.status} identity={identity} writable={canWrite(identity, 'shipments')} />}
     {!detail && canWrite(identity, 'shipments') && <RateconImport identity={identity} />}
     {!detail && canWrite(identity, 'shipments') && <p className="or-divider"><span>or enter the shipment by hand</span></p>}
-    {detail && <DispatchPanel shipment={detail} identity={identity} writable={editable || detail.status === 'BOOKED' || detail.status === 'ACTIVE'} onChanged={refresh} />}
     <form className="shipment-form" onSubmit={submit}><fieldset disabled={!editable || busy} className="plain-fieldset">
       <section className="panel"><div className="panel-heading"><h2>Commercial</h2></div><div className="record-form">
         <div className="form-grid">
