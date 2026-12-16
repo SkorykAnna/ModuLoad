@@ -18,6 +18,7 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Phase 2a — shipments (FR-01) | Shipments, references (пошук за будь-яким), multi-PU/DEL stops, appointment revisions (оригінал зберігається, DST-перевірка), cargo lines, readiness для BOOKED, статуси, clone, duplicate review; migration `0007_shipments`; UI | **Passed** у Vercel Sandbox: 43 backend tests; frontend — див. зріз |
 | Phase 2b — карта й трекінг (ADR 0009) | Координати локацій + geocoding у браузері, карта Mapbox, tracking sessions/events, симулятори MacroPoint / Trucker Tools / ELD; migration `0008_tracking` | Див. результати перевірки нижче |
 | Phase 3a — import dry run (ADR 0010) | Локальний read-only XLSX reader, профілі листів, класифікатор рядків, нормалізатори, приватний detail + звіт без значень; `python -m app.importer` | Unit tests на синтетичних книгах; реальний dry-run — запускає власниця локально |
+| Truck road routing (ADR 0011) | HERE truck routing short/fast, класи транспорту, hazmat, толи, правила регульованих вантажів; трекінг прихований в UI | Unit + PostgreSQL integration з підміненим HERE; живий виклик перевіряє власниця |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Hosted mode: extra comma-separated https origins, e.g. a custom test domain.
     public_origins: str = ""
     database_url: SecretStr | None = None
+    # HERE Routing API v8 key for truck road routing (ADR 0011). Server-side only.
+    here_api_key: SecretStr | None = None
 
     @field_validator("demo_mode")
     @classmethod
@@ -34,7 +36,7 @@ class Settings(BaseSettings):
             raise ValueError("Only local demo mode is implemented")
         return value
 
-    @field_validator("database_url")
+    @field_validator("database_url", "here_api_key")
     @classmethod
     def empty_database(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None or not value.get_secret_value().strip():

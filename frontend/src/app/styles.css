@@ -141,3 +141,12 @@ tr.clickable { cursor: pointer; }
 .dot.pickup { background: #2f7a52; } .dot.delivery { background: #b03a2e; } .dot.truck { background: #1f4fa3; }
 .align-end { display: flex; align-items: flex-end; }
 .pad { padding: 18px 22px; }
+.road-route { margin-top: 16px; border-top: 1px solid #dce4e9; padding-top: 12px; }
+.road-route h3 { margin: 0 0 8px; font-size: 1rem; }
+.road-route fieldset.checks { border: 1px solid #dce4e9; border-radius: 6px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.road-route fieldset.checks label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
+.road-route tr.selected td { background: #eef3fb; }
+.compliance { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 4px; }
+.compliance li { padding: 6px 10px; border-radius: 6px; border-left: 4px solid #7a8b94; background: #f4f7f8; }
+.compliance li.level-block { border-left-color: #b03a2e; background: #fbeeec; }
+.compliance li.level-warn { border-left-color: #b7791f; background: #fdf6e7; }

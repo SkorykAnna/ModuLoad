@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
 import { loadMapbox, mapboxToken, type MapInstance, type MarkerInstance } from '../app/mapbox';
+import { RoadRoutePanel } from './RoadRoutePanel';
 
 type RouteStop = { stop_id: string; sequence: number; stop_type: string; name: string | null; latitude: string | null; longitude: string | null };
 type TrackingSession = { id: string; provider: string; label: string; status: string; external_id: string; simulated: boolean; progress: number; steps_total: number; started_at: string };
@@ -37,6 +38,7 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
   const markers = useRef<MarkerInstance[]>([]);
+  const [road, setRoad] = useState<[number, number][] | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,6 +78,18 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
     return () => { cancelled = true; };
   }, [overview]);
 
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance) return;
+    const feature = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: road ?? [] } };
+    const apply = () => {
+      const source = instance.getSource('road');
+      if (source) source.setData(feature);
+      else { instance.addSource('road', { type: 'geojson', data: feature }); instance.addLayer({ id: 'road', type: 'line', source: 'road', paint: { 'line-color': '#1f4fa3', 'line-width': 4 } }); }
+    };
+    if (instance.loaded()) apply(); else instance.on('load', apply);
+  }, [road]);
+
   useEffect(() => () => { map.current?.remove(); map.current = null; }, []);
 
   async function act(path: string, body?: unknown) {
@@ -97,7 +111,8 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
         : !mapboxToken ? <p className="field-help">Mapbox is not configured for this deployment (VITE_MAPBOX_TOKEN).</p>
         : <div ref={container} className="map-box" role="img" aria-label={`Route map: ${overview.route.map(stop => stop.name).join(' to ')}`} />}
       {mapError && <p role="alert" className="error-banner">{mapError}</p>}
-      <p className="field-help legend"><span className="dot pickup" /> Pickup <span className="dot delivery" /> Delivery {TRACKING_ENABLED ? <><span className="dot truck" /> Last reported position · dashed: planned straight line, solid: reported trail</> : '· dashed: straight line between stops (not a road route yet)'}</p>
+      <p className="field-help legend"><span className="dot pickup" /> Pickup <span className="dot delivery" /> Delivery {TRACKING_ENABLED ? <><span className="dot truck" /> Last reported position · dashed: planned straight line, solid: reported trail</> : <>· dashed: straight line between stops{road ? ' · blue: selected truck route' : ''}</>}</p>
+      <RoadRoutePanel shipmentId={shipmentId} identity={identity} writable={writable} mappable={overview.route_mappable} onRoute={setRoad} />
       {TRACKING_ENABLED && writable && (active ? <div className="row-actions">
         <span className="field-help">{active.label} · {active.external_id} · step {active.progress} of {active.steps_total + 1}</span>
         <button className="primary" onClick={() => act(`/${active.id}/advance`)} disabled={busy || active.progress > active.steps_total}>Receive next update</button>

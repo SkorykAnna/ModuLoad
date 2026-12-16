@@ -748,3 +748,61 @@ def test_location_coordinates_are_paired_and_marked(workspace):
         ]
         == "NONE"
     )
+
+
+def test_road_route_uses_truck_profile_and_never_leaks_the_key(workspace, monkeypatch):
+    import app.road_routes as road_routes
+
+    client, _ = workspace
+    booked = str(demo_id("shipment:multi-pickup"))
+    calls = []
+
+    def fake_call(api_key, params):
+        calls.append((api_key, dict(params)))
+        section = {
+            "summary": {"length": 160934.4, "duration": 5400},
+            "polyline": "BFoz5xJ67i1B1B7PzIhaxL7Y",
+            "tolls": [{"fares": [{"price": {"currency": "USD", "value": 7.25}}]}],
+        }
+        return {"routes": [{"sections": [section]}]}
+
+    monkeypatch.setattr(road_routes, "call_here", fake_call)
+    headers = csrf_headers(client, "demo.dispatcher")
+    body = {"vehicle_class": "TRACTOR", "hazmat_class": "3", "cargo": ["ALCOHOL"]}
+    unconfigured = client.post(f"/api/v1/shipments/{booked}/road-route", headers=headers, json=body)
+    assert unconfigured.status_code == 503
+    assert unconfigured.json()["code"] == "ROUTING_NOT_CONFIGURED"
+
+    client.app.state.settings = Settings(
+        _env_file=None, database_url=None, here_api_key=SecretStr("synthetic-here-key")
+    )
+    result = client.post(f"/api/v1/shipments/{booked}/road-route", headers=headers, json=body)
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert [r["mode"] for r in data["routes"]] == ["short", "fast"]
+    assert data["routes"][0]["miles"] == 100.0 and data["routes"][0]["tolls"]["total"] == 7.25
+    assert data["vehicle"]["gross_weight_source"] == "CLASS_DEFAULT"
+    assert {f["code"] for f in data["compliance"]} >= {"HAZMAT_DRIVER", "ALCOHOL_LICENSING"}
+    assert "synthetic-here-key" not in result.text
+    key, params = calls[0]
+    assert key == "synthetic-here-key"
+    assert params["vehicle[shippedHazardousGoods]"] == "flammable"
+    assert "via" in params  # two pickups + delivery: the middle stop is a via point
+
+    with_vehicle = client.post(
+        f"/api/v1/shipments/{booked}/road-route",
+        headers=headers,
+        json={"vehicle_class": "STRAIGHT_TRUCK", "modes": ["short"],
+              "vehicle_id": str(demo_id("vehicle:straight"))},
+    )  # fmt: skip
+    assert with_vehicle.status_code == 200 and len(with_vehicle.json()["routes"]) == 1
+
+    bad = client.post(
+        f"/api/v1/shipments/{booked}/road-route",
+        headers=headers,
+        json={"vehicle_class": "TRACTOR", "hazmat_class": "12"},
+    )
+    assert bad.status_code == 422
+    viewer = csrf_headers(client, "demo.viewer")
+    denied = client.post(f"/api/v1/shipments/{booked}/road-route", headers=viewer, json=body)
+    assert denied.status_code == 403
