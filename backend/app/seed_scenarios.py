@@ -99,7 +99,7 @@ class Plan:
     statements: list[tuple[str, str, str]] = field(default_factory=list)  # (table, code, sql)
     fingerprints: dict[str, dict[str, str]] = field(default_factory=dict)
 
-    def add(self, table: str, code: str, conflict: str = "(id)", **columns: Any) -> None:
+    def add(self, table: str, label: str, /, conflict: str = "(id)", **columns: Any) -> None:
         names = ", ".join(columns)
         values = ", ".join(literal(v) for v in columns.values())
         # "(id)" → conflict on the stable ID; "" → any unique conflict (natural keys) is skipped.
@@ -296,7 +296,7 @@ def build(base_date: date) -> tuple[Plan, datetime]:
     plan = Plan()
     as_of = datetime.combine(base_date, time(9, 0), CHICAGO)
     org = ORGANIZATION
-    meta = {"organization_id": org}
+    meta: dict[str, Any] = {"organization_id": org}
 
     def party(code: str, name: str, roles: list[str]) -> UUID:
         pid = sid(code)
@@ -305,7 +305,7 @@ def build(base_date: date) -> tuple[Plan, datetime]:
         plan.remember(code, "parties", pid, {"name": name, "roles": roles})
         return pid
 
-    def contact(code: str, owner: dict[str, UUID], name: str, purpose: str, methods: list[tuple[str, str, str]],
+    def contact(code: str, owner: dict[str, Any], name: str, purpose: str, methods: list[tuple[str, str, str]],
                 primary: bool = True, poc: bool = False) -> None:  # fmt: skip
         cid = sid(f"{code}:contact")
         plan.add("contact_people", code, id=cid, display_name=name, origin="DEMO_SYNTHETIC",
@@ -319,7 +319,7 @@ def build(base_date: date) -> tuple[Plan, datetime]:
         plan.add("contact_links", code, id=sid(f"{code}:link"), contact_id=cid, purpose=purpose,
                  primary_for_purpose=primary, is_designated_poc=poc, **owner, **meta)  # fmt: skip
 
-    def trait(code: str, target: dict[str, UUID], feature: str, value: Any) -> None:
+    def trait(code: str, target: dict[str, Any], feature: str, value: Any) -> None:
         values: dict[str, Any] = {}
         if isinstance(value, tuple):
             values = {"choice": value[0], "strength": value[1]}
@@ -334,7 +334,7 @@ def build(base_date: date) -> tuple[Plan, datetime]:
         plan.add("entity_traits", code, conflict="", id=sid(f"{code}:{feature}"), code=feature,
                  source="DEMO_SYNTHETIC", recorded_by=ACTOR, **target, **values, **meta)  # fmt: skip
 
-    def status(code: str, target: dict[str, UUID], axis: str, value: str, hours: int,
+    def status(code: str, target: dict[str, Any], axis: str, value: str, hours: int,
                available_from: datetime | None = None) -> None:  # fmt: skip
         plan.add("resource_status_events", code, id=sid(f"{code}:status:{axis}"), axis=axis, value=value,
                  effective_at=as_of - timedelta(hours=hours), available_from=available_from,
