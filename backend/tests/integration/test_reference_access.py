@@ -576,7 +576,7 @@ def test_multi_pickup_shipment_search_and_appointment_revisions(workspace):
     body = created.json()
     # T01: two pickups are stops of one shipment, not two shipments.
     assert [stop["stop_type"] for stop in body["stops"]] == ["PICKUP", "PICKUP", "DELIVERY"]
-    assert body["internal_ref"].startswith("CB-") and body["status"] == "DRAFT"
+    assert body["internal_ref"].startswith("ML-") and body["status"] == "DRAFT"
     assert body["readiness"] == []
     window = body["stops"][0]["appointment"]
     assert window["utc_start"].startswith("2027-02-01T14:00") and window["revision"] == 1
@@ -875,3 +875,116 @@ def test_each_user_keeps_their_own_theme(workspace):
     assert bad.status_code == 422
     csrf_headers(client, "demo.admin")  # another user signs in on the same browser
     assert client.get("/api/v1/auth/session").json()["ui_theme"] == "SYSTEM"
+
+
+def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspace):
+    client, _ = workspace
+    headers = csrf_headers(client, "demo.dispatcher")
+    booked = str(demo_id("shipment:multi-pickup"))
+    draft = str(demo_id("shipment:consolidation"))
+    truck = str(demo_id("vehicle:straight"))
+    company, contracted = str(demo_id("driver:company")), str(demo_id("driver:carrier"))
+
+    created = client.post(
+        "/api/v1/trips",
+        headers=headers,
+        json={
+            "vehicle_id": truck,
+            "shipments": [
+                {"shipment_id": booked, "commitment": "CONFIRMED"},
+                {"shipment_id": draft, "commitment": "TENTATIVE"},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    trip = created.json()
+    assert trip["trip_number"].startswith("TR-") and trip["status"] == "PLANNED"
+    assert [s["commitment"] for s in trip["shipments"]] == ["CONFIRMED", "TENTATIVE"]
+    load = trip["load"]
+    assert Decimal(load["with_tentative"]["pallets"]) > Decimal(load["confirmed"]["pallets"])
+    assert len(trip["stops"]) == 5
+
+    again = client.post(
+        "/api/v1/trips", headers=headers, json={"shipments": [{"shipment_id": booked}]}
+    )
+    assert again.status_code == 409 and again.json()["code"] == "ON_ANOTHER_TRIP"
+    trip_id, version = trip["id"], trip["version"]
+    not_ready = client.patch(
+        f"/api/v1/trips/{trip_id}",
+        headers=headers,
+        json={"version": version, "status": "DISPATCHED"},
+    )
+    assert not_ready.status_code == 422
+    assigned = client.patch(
+        f"/api/v1/trips/{trip_id}", headers=headers, json={"version": version, "driver_id": company}
+    ).json()
+    dispatched = client.patch(
+        f"/api/v1/trips/{trip_id}",
+        headers=headers,
+        json={"version": assigned["version"], "status": "DISPATCHED"},
+    ).json()
+    assert dispatched["status"] == "DISPATCHED"
+    swap = client.patch(
+        f"/api/v1/trips/{trip_id}",
+        headers=headers,
+        json={"version": dispatched["version"], "driver_id": contracted},
+    )
+    assert swap.status_code == 409 and swap.json()["code"] == "USE_DRIVER_CHANGE"
+    recovery = client.post(
+        f"/api/v1/trips/{trip_id}/driver-changes",
+        headers=headers,
+        json={"to_driver_id": contracted, "reason": "BREAKDOWN", "location_text": "I-94 MM 210"},
+    )
+    assert recovery.status_code == 201, recovery.text
+    body = recovery.json()
+    assert body["driver"]["id"] == contracted
+    assert (
+        body["driver_changes"][0].items()
+        >= {
+            "reason": "BREAKDOWN",
+            "from_driver": "Demo Company Driver",
+            "to_driver": "Demo Carrier Driver",
+            "location_text": "I-94 MM 210",
+        }.items()
+    )
+
+    confirmed = client.patch(
+        f"/api/v1/trips/{trip_id}/shipments/{draft}", headers=headers,
+        json={"commitment": "CONFIRMED"},
+    ).json()  # fmt: skip
+    assert all(s["commitment"] == "CONFIRMED" for s in confirmed["shipments"])
+
+    charge = client.post(
+        f"/api/v1/shipments/{booked}/charges",
+        headers=headers,
+        json={"kind": "LINEHAUL", "amount": "1450.00", "source": "RATECON"},
+    )
+    assert charge.status_code == 201 and charge.json()["charges_total"] == "1450.00"
+    shipment = client.get(f"/api/v1/shipments/{booked}").json()
+    tonu = client.post(
+        f"/api/v1/shipments/{booked}/tonu",
+        headers=headers,
+        json={"version": shipment["version"], "amount": "250.00", "notes": "Broker cancelled"},
+    )
+    assert tonu.status_code == 200, tonu.text
+    dispatch = tonu.json()
+    assert [c["kind"] for c in dispatch["charges"]] == ["LINEHAUL", "TONU"]
+    assert client.get(f"/api/v1/shipments/{booked}").json()["status"] == "CANCELLED"
+    tonu_id = dispatch["charges"][1]["id"]
+    assert (
+        client.delete(f"/api/v1/shipments/{booked}/charges/{tonu_id}", headers=headers).status_code
+        == 409
+    )
+    after = client.get(f"/api/v1/trips/{trip_id}").json()
+    assert Decimal(after["load"]["confirmed"]["pallets"]) < Decimal(
+        load["with_tentative"]["pallets"]
+    )
+
+    listed = client.get("/api/v1/trips").json()
+    assert listed["total"] == 1 and listed["items"][0]["confirmed"] == 2
+    viewer = csrf_headers(client, "demo.viewer")
+    assert client.post("/api/v1/trips", headers=viewer, json={}).status_code == 403
+    assert (
+        client.get(f"/api/v1/shipments/{draft}/dispatch").json()["trip"]["trip_number"]
+        == trip["trip_number"]
+    )

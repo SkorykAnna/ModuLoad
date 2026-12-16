@@ -4,6 +4,7 @@ import { HealthPanel } from '../components/HealthPanel';
 import { PasswordChange } from '../components/PasswordChange';
 import { ReferencePage } from '../components/ReferencePage';
 import { ShipmentsPage } from '../components/ShipmentsPage';
+import { TripsPage } from '../components/TripsPage';
 import { UsersPage } from '../components/UsersPage';
 import { describeRoles, isAdmin } from './permissions';
 import { Brand } from '../components/Brand';
@@ -21,7 +22,7 @@ function Overview() {
   return <>
     <p className="eyebrow">Your local workspace</p><h1>Welcome to ModuLoad</h1>
     <p className="intro">Start with the people, places, and equipment behind your freight operations.</p>
-    <div className="notice"><strong>Your reference workspace is ready to explore.</strong><p>Open a directory, add a record, or edit demo data. Changes are saved in your local database. Shipment and inventory workflows are still planned.</p></div>
+    <div className="notice"><strong>Your reference workspace is ready to explore.</strong><p>Open a directory, add a record, or edit demo data. Changes are saved to the workspace database. Shipments and trips are available; inventory and finance workflows are still planned.</p></div>
     {error && <p role="alert" className="error-banner">{error}</p>}
     <div className="directory-cards">{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button className="directory-card" key={kind} onClick={() => navigate(kind)}><span>{label}</span><strong>{counts ? counts[kind] : '...'}</strong><small>Active records</small><span className="card-link">Open directory &rarr;</span></button>)}</div>
     <HealthPanel />
@@ -75,13 +76,14 @@ export function App() {
   let content;
   if (route.page === 'overview') content = <Overview />;
   else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
+  else if (route.page === 'trips') content = <TripsPage key={`${route.id}`} route={route} identity={identity} />;
   else if (route.page === 'shipments') content = <ShipmentsPage key={`${route.id}:${route.q}:${route.status}:${route.offset}`} route={route} identity={identity} />;
   else if (route.page === 'users') content = admin ? <UsersPage identity={identity} /> : <p role="alert" className="error-banner">Only administrators can manage users.</p>;
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <aside className="sidebar"><Brand />
-      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Operations</p><button className={`nav-button ${route.page === 'shipments' ? 'nav-active' : ''}`} onClick={() => navigate('shipments')}>Shipments</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
+    <aside className="sidebar"><a href="#/overview" className="brand-link" aria-label="ModuLoad home" onClick={event => { event.preventDefault(); navigate('overview'); }}><Brand /></a>
+      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Operations</p><button className={`nav-button ${route.page === 'shipments' ? 'nav-active' : ''}`} onClick={() => navigate('shipments')}>Shipments</button><button className={`nav-button ${route.page === 'trips' ? 'nav-active' : ''}`} onClick={() => navigate('trips')}>Trips</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Local Schedule', 'Warehouse', 'Outbound Planning', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
     <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
       <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
   </div>;

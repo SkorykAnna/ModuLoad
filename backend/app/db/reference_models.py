@@ -260,6 +260,7 @@ class Driver(ReferenceRecord):
     ownership: Mapped[str] = mapped_column(String(20))
     carrier_party_id: Mapped[UUID | None] = mapped_column(index=True)
     __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         CheckConstraint("version > 0", name="version_positive"),
         *resource_constraints(),

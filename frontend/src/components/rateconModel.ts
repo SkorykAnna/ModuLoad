@@ -86,7 +86,22 @@ export function shipmentDraftFrom(review: Review, locationIds: string[]): Shipme
     quantity_unit: review.unit || 'PALLET', pallets: review.unit === 'PALLET' ? review.units.trim() : '', weight_lb: review.weight_lb.trim(),
     raw_quantity: review.units ? `${review.units} ${review.unit.toLowerCase()}` : '', notes: review.dims ? `Dimensions: ${review.dims}` : '',
   }] : [];
-  const money = [review.total && `total $${review.total}`, review.linehaul && `linehaul $${review.linehaul}`, review.accessorials].filter(Boolean).join('; ');
-  const notes = ['Imported from a rate confirmation PDF — check every field.', review.equipment && `Equipment: ${review.equipment}.`, money && `Rate (unverified): ${money}.`].filter(Boolean).join(' ');
+  const notes = ['Imported from a rate confirmation PDF — check every field.', review.equipment && `Equipment: ${review.equipment}.`].filter(Boolean).join(' ');
   return { service_type: 'UNKNOWN', booking_party_id: '', consolidation_permission: '', split_permission: '', notes: notes.slice(0, 4000), references, stops, cargo_lines: cargo };
+}
+
+export type ChargeDraft = { kind: 'LINEHAUL' | 'ACCESSORIAL'; label: string; amount: string };
+
+/** Rate lines to store as shipment charges. Without a linehaul, the all-in total is one line. */
+export function chargesFrom(review: Review): ChargeDraft[] {
+  const money = (value: string) => { const n = Number(value.replace(/[$,\s]/g, '')); return Number.isFinite(n) && n >= 0 && value.trim() ? n.toFixed(2) : null; };
+  const accessorials = review.accessorials.split(';').map(part => part.trim()).filter(Boolean).flatMap(part => {
+    const match = /^(.*?)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)$/.exec(part);
+    const amount = match ? money(match[2]) : null;
+    return match && amount ? [{ kind: 'ACCESSORIAL' as const, label: match[1].trim().slice(0, 100) || 'Accessorial', amount }] : [];
+  });
+  const linehaul = money(review.linehaul);
+  if (linehaul) return [{ kind: 'LINEHAUL', label: 'Linehaul', amount: linehaul }, ...accessorials];
+  const total = money(review.total);
+  return total ? [{ kind: 'LINEHAUL', label: 'All-in rate (rate con total)', amount: total }] : accessorials;
 }

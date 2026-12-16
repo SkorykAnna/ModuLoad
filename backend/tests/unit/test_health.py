@@ -73,7 +73,7 @@ def test_reference_endpoints_do_not_claim_future_workflows(settings):
         assert "/api/v1/auth/login" in paths
         assert "/api/v1/references/parties" in paths
         assert "/api/v1/health/live" in paths
-        assert client.get("/api/v1/trips").status_code == 404
+        assert client.get("/api/v1/invoices").status_code == 404
         assert client.get("/api/docs").status_code == 404
         result = client.get("/api/v1/health/live", headers={"host": "evil.example.test"})
         assert result.status_code == 400

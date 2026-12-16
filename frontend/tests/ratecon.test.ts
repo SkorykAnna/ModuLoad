@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressComplete, locationPayload, reviewFrom, sameAddress, shipmentDraftFrom, type ParsedRatecon } from '../src/components/rateconModel';
+import { addressComplete, chargesFrom, locationPayload, reviewFrom, sameAddress, shipmentDraftFrom, type ParsedRatecon } from '../src/components/rateconModel';
 import { shipmentPayload } from '../src/components/shipmentModel';
 
 const stop = (stop_type: 'PICKUP' | 'DELIVERY', extra = {}) => ({
@@ -25,7 +25,12 @@ describe('rate con import', () => {
     expect(payload.stops[0]).toMatchObject({ location_id: 'loc-a', appointment: { kind: 'WINDOW', local_start: '2027-01-12T08:00', local_end: '2027-01-12T12:00', timezone: 'America/Chicago' } });
     expect(payload.stops[1].appointment).toMatchObject({ kind: 'BY', local_start: null, local_end: '2027-01-13T10:00' });
     expect(payload.cargo_lines[0]).toMatchObject({ pickup_stop: 0, delivery_stop: 1, quantity: '12', pallets: '12', weight_lb: '18500', notes: 'Dimensions: 48x40x60 in' });
-    expect(payload.notes).toContain('Rate (unverified): total $1735.00; linehaul $1450.00; Lumper $75.00');
+    expect(payload.notes).toContain('Equipment: TRACTOR.');
+    expect(chargesFrom(review)).toEqual([
+      { kind: 'LINEHAUL', label: 'Linehaul', amount: '1450.00' },
+      { kind: 'ACCESSORIAL', label: 'Lumper', amount: '75.00' },
+    ]);
+    expect(chargesFrom({ ...review, linehaul: '', total: '1735' })).toEqual([{ kind: 'LINEHAUL', label: 'All-in rate (rate con total)', amount: '1735.00' }]);
   });
   it('keeps unknown times unknown instead of inventing them', () => {
     const review = reviewFrom({ ...parsed, stops: [stop('PICKUP', { date: null }), stop('DELIVERY', { appointment: null })] });

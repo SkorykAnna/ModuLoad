@@ -6,6 +6,7 @@ from app.db import (  # noqa: F401 — register metadata
     reference_models,
     shipment_models,
     tracking_models,
+    trip_models,
 )
 from app.db.models import Base
 

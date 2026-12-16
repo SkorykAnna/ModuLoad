@@ -4,6 +4,8 @@ import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
 import { TrackingPanel } from './TrackingPanel';
 import { RateconImport } from './RateconImport';
+import { FacilityPicker } from './FacilityPicker';
+import { DispatchPanel } from './DispatchPanel';
 import {
   blankCargo, blankShipment, blankStop, draftFrom, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
@@ -30,7 +32,6 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
   const [page, setPage] = useState<{ items: ListItem[]; total: number } | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState(route.q);
-  const [importing, setImporting] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ q: route.q, offset: String(route.offset), limit: '25', ...(route.status ? { status: route.status } : {}) });
@@ -44,14 +45,12 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
     <p className="eyebrow">Operations</p><h1>Shipments</h1>
     <p className="intro">One record per customer load: several pickups and deliveries stay stops of the same shipment. Search by our number or any reference.</p>
     <form className="search-row" onSubmit={search} role="search">
-      <input aria-label="Search shipments" placeholder="CB-000123, broker load, PO, BOL…" value={query} onChange={event => setQuery(event.target.value)} />
+      <input aria-label="Search shipments" placeholder="ML-000123, broker load, PO, BOL…" value={query} onChange={event => setQuery(event.target.value)} />
       <select aria-label="Status" value={route.status} onChange={event => navigate('shipments', { q: route.q, status: event.target.value })}><option value="">All statuses</option>{statuses.map(status => <option key={status} value={status}>{title(status)}</option>)}</select>
       <button>Search</button>
       {canWrite(identity, 'shipments') && <button type="button" className="primary" onClick={() => navigate('shipments', { id: 'new' })}>New shipment</button>}
-      {canWrite(identity, 'shipments') && <button type="button" onClick={() => setImporting(true)}>Import rate con (PDF)</button>}
     </form>
-    {importing && <RateconImport identity={identity} onClose={() => setImporting(false)} />}
-    <datalist id="timezones"><option value="America/New_York" /><option value="America/Chicago" /><option value="America/Denver" /><option value="America/Phoenix" /><option value="America/Los_Angeles" /></datalist>
+
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!page ? <p role="status">Loading shipments…</p> : <div className="panel table-scroll"><table>
       <thead><tr><th>Shipment</th><th>References</th><th>Booked by</th><th>Route</th><th>First appointment</th><th>Status</th></tr></thead>
@@ -94,14 +93,18 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
   }, [id]);
 
   const update = (next: ShipmentDraft) => { setDraft(next); setSaved(''); key.current = crypto.randomUUID(); };
+  async function refresh() {
+    if (!detail) return;
+    try { const loaded = await request<ShipmentDetail>(`/shipments/${detail.id}`); setDetail(loaded); setDraft(draftFrom(loaded)); }
+    catch (problem) { setError(errorMessage(problem)); }
+  }
   const setStop = (position: number, patch: Partial<ShipmentDraft['stops'][number]>) => update({ ...draft, stops: draft.stops.map((stop, index) => index === position ? { ...stop, ...patch } : stop) });
   const setAppointment = (position: number, patch: Partial<AppointmentDraft>) => setStop(position, { appointment: { ...draft.stops[position].appointment, ...patch } });
   const locationName = (stopId: string) => locations.find(location => location.id === stopId)?.name;
 
-  function chooseLocation(position: number, locationId: string) {
-    const zone = locations.find(location => location.id === locationId)?.timezone ?? '';
+  function pickFacility(position: number, location: RecordData) {
     const appointment = draft.stops[position].appointment;
-    setStop(position, { location_id: locationId, appointment: { ...appointment, timezone: appointment.timezone || zone || '' } });
+    setStop(position, { location_id: location.id, unresolved_location: '', appointment: { ...appointment, timezone: appointment.timezone || location.timezone || '' } });
   }
 
   async function submit(event: FormEvent) {
@@ -154,6 +157,9 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
     {detail && detail.readiness.length > 0 && <div className="notice"><strong>Not ready to book yet</strong><ul>{detail.readiness.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
     {detail && detail.possible_duplicates.length > 0 && <div className="notice warning-notice"><strong>Possible duplicate — please review</strong><p>The same reference exists on: {detail.possible_duplicates.map(dupe => <button key={dupe.shipment_id + dupe.raw_value} className="link-button" onClick={() => navigate('shipments', { id: dupe.shipment_id })}>{dupe.internal_ref} ({refTypes[dupe.ref_type]} {dupe.raw_value})</button>)}</p></div>}
     {detail && <TrackingPanel key={`${detail.id}:${detail.version}`} shipmentId={detail.id} status={detail.status} identity={identity} writable={canWrite(identity, 'shipments')} />}
+    {!detail && canWrite(identity, 'shipments') && <RateconImport identity={identity} />}
+    {!detail && canWrite(identity, 'shipments') && <p className="or-divider"><span>or enter the shipment by hand</span></p>}
+    {detail && <DispatchPanel shipment={detail} identity={identity} writable={editable || detail.status === 'BOOKED' || detail.status === 'ACTIVE'} onChanged={refresh} />}
     <form className="shipment-form" onSubmit={submit}><fieldset disabled={!editable || busy} className="plain-fieldset">
       <section className="panel"><div className="panel-heading"><h2>Commercial</h2></div><div className="record-form">
         <div className="form-grid">
@@ -181,11 +187,13 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
             <button type="button" aria-label="Move up" onClick={() => update(moveStop(draft, position, -1))} disabled={position === 0}>↑</button>
             <button type="button" aria-label="Move down" onClick={() => update(moveStop(draft, position, 1))} disabled={position === draft.stops.length - 1}>↓</button>
             <button type="button" onClick={() => update(removeStop(draft, position))} disabled={draft.stops.length <= 1}>Remove</button></div></div>
-          <div className="form-grid">
-            <label>Type<select value={stop.stop_type} onChange={event => setStop(position, { stop_type: event.target.value as 'PICKUP' })}><option value="PICKUP">Pickup</option><option value="DELIVERY">Delivery</option></select></label>
-            <label>Location<select value={stop.location_id} onChange={event => chooseLocation(position, event.target.value)}><option value="">Unresolved — describe below</option>{locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
-            {!stop.location_id && <label>Unresolved place<input required maxLength={300} value={stop.unresolved_location} placeholder="As written by the customer" onChange={event => setStop(position, { unresolved_location: event.target.value })} /></label>}
-            <label>Service minutes<input type="number" min={0} max={1440} value={stop.service_duration_min} placeholder="Unknown" onChange={event => setStop(position, { service_duration_min: event.target.value })} /></label>
+          <div className="stop-main">
+            <label className="stop-type">Type<select value={stop.stop_type} onChange={event => setStop(position, { stop_type: event.target.value as 'PICKUP' })}><option value="PICKUP">Pickup</option><option value="DELIVERY">Delivery</option></select></label>
+            <div className="stop-facility"><span className="field-label">Facility</span>
+              <FacilityPicker key={stop.location_id || `empty-${position}`} value={stop.location_id} known={locations} identity={identity} writable={editable}
+                onPick={location => { setLocations(current => current.some(item => item.id === location.id) ? current : [...current, location]); pickFacility(position, location); }} />
+              {!stop.location_id && stop.unresolved_location && <p className="field-help">Written on the order: “{stop.unresolved_location}”. Pick or create the facility to save its full address.</p>}
+            </div>
           </div>
           <div className="form-grid appointment-grid">
             <label>Appointment<select value={stop.appointment.kind} onChange={event => setAppointment(position, { kind: event.target.value })}>{Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -197,7 +205,10 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
           </div>
           {stop.id && (stop.revisions ?? 0) > 1 && <button type="button" className="link-button" onClick={() => showHistory(position)}>Appointment history ({stop.revisions} revisions)</button>}
           {history?.stop === position && <table className="history-table"><thead><tr><th>Rev.</th><th>Kind</th><th>From</th><th>To</th><th>Zone</th><th>Reason</th><th>Current</th></tr></thead><tbody>{history.rows.map(row => <tr key={String(row.revision)}><td>{row.revision}</td><td>{kinds[String(row.kind)]}</td><td>{row.local_start ?? '—'}</td><td>{row.local_end ?? '—'}</td><td>{row.timezone ?? '—'}</td><td>{row.reason ?? ''}</td><td>{row.active ? 'Yes' : ''}</td></tr>)}</tbody></table>}
-          <label>Instructions<textarea maxLength={2000} value={stop.instructions} onChange={event => setStop(position, { instructions: event.target.value })} /></label>
+          <details className="stop-more"><summary>More stop details</summary><div className="form-grid">
+            {!stop.location_id && <label>Place as written (if the facility is unknown)<input maxLength={300} value={stop.unresolved_location} placeholder="e.g. Chicago area warehouse TBD" onChange={event => setStop(position, { unresolved_location: event.target.value })} /></label>}
+            <label>Expected time on site (min)<input type="number" min={0} max={1440} value={stop.service_duration_min} placeholder="Unknown" onChange={event => setStop(position, { service_duration_min: event.target.value })} /></label>
+          </div><label>Instructions<textarea maxLength={2000} value={stop.instructions} onChange={event => setStop(position, { instructions: event.target.value })} /></label></details>
         </li>)}</ol>
         <datalist id="shipment-zones"><option value="America/Chicago" /><option value="America/New_York" /><option value="America/Detroit" /><option value="America/Denver" /><option value="America/Los_Angeles" /></datalist>
       </section>

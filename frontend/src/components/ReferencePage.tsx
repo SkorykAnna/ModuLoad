@@ -125,8 +125,8 @@ function RecordEditor({ kind, id, identity, onSaved, onClose }: { kind: Kind; id
   const profiles = useOptions('equipment-profiles', kind === 'vehicles', original?.profile_id ?? '');
   useEffect(() => {
     const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('Discard unsaved changes?')) event.preventDefault(); };
-    window.addEventListener('cubature:before-navigate', guard);
-    return () => window.removeEventListener('cubature:before-navigate', guard);
+    window.addEventListener('moduload:before-navigate', guard);
+    return () => window.removeEventListener('moduload:before-navigate', guard);
   }, []);
   useEffect(() => {
     if (id === 'new') return;

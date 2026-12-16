@@ -726,7 +726,7 @@ def create_shipment(
     number = session.scalar(select(SHIPMENT_NUMBERS.next_value()))
     shipment = Shipment(
         organization_id=principal.organization_id,
-        internal_ref=f"CB-{number:06d}",
+        internal_ref=f"ML-{number:06d}",
         service_type=payload.service_type,
         booking_party_id=payload.booking_party_id,
         consolidation_permission=payload.consolidation_permission,
@@ -868,7 +868,7 @@ def clone_shipment(
     number = session.scalar(select(SHIPMENT_NUMBERS.next_value()))
     shipment = Shipment(
         organization_id=principal.organization_id,
-        internal_ref=f"CB-{number:06d}",
+        internal_ref=f"ML-{number:06d}",
         service_type=payload.service_type,
         booking_party_id=payload.booking_party_id,
         consolidation_permission=payload.consolidation_permission,
