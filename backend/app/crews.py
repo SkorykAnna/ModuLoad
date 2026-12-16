@@ -345,6 +345,25 @@ def load(session: Session, principal: Principal, model: Any, record_id: UUID) ->
     return record
 
 
+@router.get("/resources/demo-clock")
+def demo_clock(principal: CurrentUser, session: Database) -> dict[str, Any]:
+    """The synthetic dataset's anchor time, so lists can show "Demo as of …" (plan §13.2)."""
+    from app.db.scenario_models import DemoManifest
+
+    row = session.scalar(
+        select(DemoManifest).where(
+            DemoManifest.organization_id == principal.organization_id, DemoManifest.active
+        )
+    )
+    if row is None:
+        return {"dataset": None, "demo_as_of": None, "base_date": None}
+    return {
+        "dataset": row.dataset,
+        "demo_as_of": row.demo_as_of.isoformat(),
+        "base_date": row.base_date.isoformat(),
+    }
+
+
 @router.get("/resources/vehicles/{vehicle_id}/state")
 def get_vehicle_state(
     vehicle_id: UUID, principal: CurrentUser, session: Database, as_of: datetime | None = None
