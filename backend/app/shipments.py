@@ -1,9 +1,8 @@
 """Shipment registry API (Phase 2a, spec FR-01)."""
 
-import hashlib
-import json
 import re
-from datetime import UTC, datetime
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -14,8 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import commands
 from app.auth import CurrentUser, Principal, Writer
-from app.db.reference_models import AuditEvent, CommandReceipt, Location, Party
+from app.db.reference_models import AuditEvent, Location, Party
 from app.db.session import Database
 from app.db.shipment_models import (
     SHIPMENT_NUMBERS,
@@ -24,6 +24,7 @@ from app.db.shipment_models import (
     Shipment,
     ShipmentReference,
     ShipmentStop,
+    StopConfirmation,
 )
 from app.errors import ApiError
 from app.permissions import can_write
@@ -50,6 +51,7 @@ class Strict(BaseModel):
 
 
 class ReferenceInput(Strict):
+    id: UUID | None = None
     ref_type: Literal["BROKER_LOAD", "CUSTOMER", "PO", "BOL", "PICKUP", "DELIVERY", "OTHER"]
     raw_value: str = Field(min_length=1, max_length=100)
     issuer_party_id: UUID | None = None
@@ -118,6 +120,7 @@ class StopInput(Strict):
 
 
 class CargoInput(Strict):
+    id: UUID | None = None
     pickup_stop: int = Field(ge=0, description="Index into stops")
     delivery_stop: int = Field(ge=0, description="Index into stops")
     commodity: str | None = Field(default=None, max_length=200)
@@ -234,6 +237,39 @@ def readiness(session: Session, shipment: Shipment) -> list[str]:
     return issues
 
 
+def evidence_missing(session: Session, shipment: Shipment, target: str) -> str | None:
+    """A status that claims something happened needs a person's confirmation of it (ADR 0017)."""
+    if target not in {"ACTIVE", "DELIVERED", "CLOSED"}:
+        return None
+    rows = session.execute(
+        select(ShipmentStop.sequence, ShipmentStop.stop_type, StopConfirmation)
+        .outerjoin(
+            StopConfirmation,
+            and_(StopConfirmation.stop_id == ShipmentStop.id, StopConfirmation.active),
+        )
+        .where(ShipmentStop.shipment_id == shipment.id)
+        .order_by(ShipmentStop.sequence)
+    ).all()
+    picked = {seq for seq, kind, c in rows if c is not None and c.event == "PICKED_UP"}
+    delivered = {seq: c for seq, kind, c in rows if c is not None and c.event == "DELIVERED"}
+    deliveries = sorted({seq for seq, kind, _ in rows if kind == "DELIVERY"})
+    if target == "ACTIVE" and not picked:
+        return "Confirm the actual pickup time of at least one pickup stop first."
+    if target == "DELIVERED":
+        open_stops = [seq for seq in deliveries if seq not in delivered]
+        if open_stops:
+            listed = ", ".join(str(seq) for seq in open_stops)
+            return f"Confirm the actual delivery of stop(s) {listed} first."
+    if target == "CLOSED":
+        no_pod = [
+            seq for seq in deliveries if not (delivered.get(seq) and delivered[seq].pod_reference)
+        ]
+        if no_pod:
+            listed = ", ".join(str(seq) for seq in no_pod)
+            return f"Add the POD reference for delivery stop(s) {listed} before closing."
+    return None
+
+
 def duplicates(session: Session, shipment: Shipment) -> list[dict[str, object]]:
     mine = ShipmentReference
     other = select(ShipmentReference).subquery()
@@ -304,17 +340,33 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
         .where(ShipmentStop.shipment_id == shipment.id)
         .order_by(ShipmentStop.sequence)
     ).all()
+    stop_ids = [stop.id for stop in stops]
+    active_by: dict[UUID, Appointment] = {}
+    counts: dict[UUID, int] = {}
+    confirmed: dict[UUID, list[StopConfirmation]] = defaultdict(list)
+    if stop_ids:
+        active_by = {
+            appt.stop_id: appt
+            for appt in session.scalars(
+                select(Appointment).where(Appointment.stop_id.in_(stop_ids), Appointment.active)
+            )
+        }
+        counts = {
+            stop_id: total
+            for stop_id, total in session.execute(
+                select(Appointment.stop_id, func.count())
+                .where(Appointment.stop_id.in_(stop_ids))
+                .group_by(Appointment.stop_id)
+            ).tuples()
+        }
+        for item in session.scalars(
+            select(StopConfirmation)
+            .where(StopConfirmation.stop_id.in_(stop_ids), StopConfirmation.active)
+            .order_by(StopConfirmation.event)
+        ):
+            confirmed[item.stop_id].append(item)
     stop_out = []
     for stop in stops:
-        active = session.scalar(
-            select(Appointment).where(Appointment.stop_id == stop.id, Appointment.active)
-        )
-        count = (
-            session.scalar(
-                select(func.count()).select_from(Appointment).where(Appointment.stop_id == stop.id)
-            )
-            or 0
-        )
         stop_out.append(
             {
                 "id": str(stop.id),
@@ -324,7 +376,18 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
                 "unresolved_location": stop.unresolved_location,
                 "instructions": stop.instructions,
                 "service_duration_min": stop.service_duration_min,
-                "appointment": appointment_out(active, count),
+                "appointment": appointment_out(active_by.get(stop.id), counts.get(stop.id, 0)),
+                "confirmations": [
+                    {
+                        "event": item.event,
+                        "local_time": item.local_time.isoformat(timespec="minutes"),
+                        "timezone": item.timezone,
+                        "occurred_at": item.occurred_at.isoformat(),
+                        "pod_reference": item.pod_reference,
+                        "notes": item.notes,
+                    }
+                    for item in confirmed[stop.id]
+                ],
             }
         )
     lines = session.scalars(
@@ -406,42 +469,72 @@ def check_links(session: Session, principal: Principal, payload: ShipmentInput) 
 def write_children(
     session: Session, principal: Principal, shipment: Shipment, payload: ShipmentInput
 ) -> None:
-    session.query(CargoLine).filter(CargoLine.shipment_id == shipment.id).delete()
-    session.query(ShipmentReference).filter(ShipmentReference.shipment_id == shipment.id).delete()
-    session.add_all(
-        ShipmentReference(
-            organization_id=shipment.organization_id,
-            shipment_id=shipment.id,
-            ref_type=ref.ref_type,
-            issuer_party_id=ref.issuer_party_id,
-            raw_value=ref.raw_value,
-            normalized_value=normalize_reference(ref.raw_value),
+    """Update references, stops and cargo lines in place by their IDs.
+
+    Records keep their IDs across saves (history and future warehouse links rely on
+    that); only rows the dispatcher removed are deleted, only new rows are inserted.
+    """
+    refs = {
+        ref.id: ref
+        for ref in session.scalars(
+            select(ShipmentReference).where(ShipmentReference.shipment_id == shipment.id)
         )
-        for ref in payload.references
-    )
-    existing = {
+    }
+    lines = {
+        line.id: line
+        for line in session.scalars(
+            select(CargoLine).where(CargoLine.shipment_id == shipment.id).with_for_update()
+        )
+    }
+    stops = {
         stop.id: stop
         for stop in session.scalars(
             select(ShipmentStop).where(ShipmentStop.shipment_id == shipment.id).with_for_update()
         )
     }
-    unknown = {stop.id for stop in payload.stops if stop.id} - set(existing)
-    if unknown:
-        raise ApiError(422, "INVALID_STOP", "A stop does not belong to this shipment.")
-    kept = {stop.id for stop in payload.stops if stop.id}
-    for stop_id, removed in existing.items():
-        if stop_id not in kept:
-            if shipment.status != "DRAFT":
-                raise ApiError(
-                    409,
-                    "STOP_REMOVAL_LOCKED",
-                    "Stops can be removed only while the shipment is a draft.",
-                )
-            session.delete(removed)
+    for name, given, known in (
+        ("reference", {r.id for r in payload.references if r.id}, refs),
+        ("stop", {s.id for s in payload.stops if s.id}, stops),
+        ("cargo line", {c.id for c in payload.cargo_lines if c.id}, lines),
+    ):
+        if given - set(known):
+            raise ApiError(
+                422, "INVALID_CHILD", f"A {name} does not belong to this shipment. Reload it."
+            )
+    if len({s.id for s in payload.stops if s.id}) != len([s for s in payload.stops if s.id]):
+        raise ApiError(422, "INVALID_CHILD", "The same stop is listed twice.")
+
+    kept_refs = {r.id for r in payload.references if r.id}
+    for ref_id, old_ref in refs.items():
+        if ref_id not in kept_refs:
+            session.delete(old_ref)
+    for ref_in in payload.references:
+        ref: ShipmentReference | None = refs.get(ref_in.id) if ref_in.id else None
+        if ref is None:
+            ref = ShipmentReference(
+                organization_id=shipment.organization_id, shipment_id=shipment.id
+            )
+            session.add(ref)
+        ref.ref_type = ref_in.ref_type
+        ref.issuer_party_id = ref_in.issuer_party_id
+        ref.raw_value = ref_in.raw_value
+        ref.normalized_value = normalize_reference(ref_in.raw_value)
+
+    kept_stops = {s.id for s in payload.stops if s.id}
+    removed_stops = [stop for stop_id, stop in stops.items() if stop_id not in kept_stops]
+    if removed_stops and shipment.status != "DRAFT":
+        raise ApiError(
+            409, "STOP_REMOVAL_LOCKED", "Stops can be removed only while the shipment is a draft."
+        )
+    kept_lines = {c.id for c in payload.cargo_lines if c.id}
+    for line_id, old_line in lines.items():
+        if line_id not in kept_lines:
+            session.delete(old_line)
     session.flush()
+
     stop_ids: list[UUID] = []
     for index, item in enumerate(payload.stops, start=1):
-        stop: ShipmentStop | None = existing.get(item.id) if item.id else None
+        stop: ShipmentStop | None = stops.get(item.id) if item.id else None
         if stop is None:
             stop = ShipmentStop(organization_id=shipment.organization_id, shipment_id=shipment.id)
             session.add(stop)
@@ -454,16 +547,23 @@ def write_children(
         session.flush()
         stop_ids.append(stop.id)
         revise_appointment(session, principal, stop, item.appointment)
-    session.add_all(
-        CargoLine(
-            organization_id=shipment.organization_id,
-            shipment_id=shipment.id,
-            pickup_stop_id=stop_ids[line.pickup_stop],
-            delivery_stop_id=stop_ids[line.delivery_stop],
-            **line.model_dump(exclude={"pickup_stop", "delivery_stop"}),
-        )
-        for line in payload.cargo_lines
-    )
+
+    for cargo in payload.cargo_lines:
+        line: CargoLine | None = lines.get(cargo.id) if cargo.id else None
+        if line is None:
+            line = CargoLine(organization_id=shipment.organization_id, shipment_id=shipment.id)
+            session.add(line)
+        line.pickup_stop_id = stop_ids[cargo.pickup_stop]
+        line.delivery_stop_id = stop_ids[cargo.delivery_stop]
+        for field, value in cargo.model_dump(
+            exclude={"id", "pickup_stop", "delivery_stop"}
+        ).items():
+            setattr(line, field, value)
+    session.flush()
+    # Stops go last: cargo lines that pointed at them have been moved or removed above.
+    for stop in removed_stops:
+        session.delete(stop)
+    session.flush()
 
 
 def revise_appointment(
@@ -519,33 +619,10 @@ def run_command(
     payload: dict[str, object],
 ) -> dict[str, object] | None:
     """Idempotency: the same key + same request returns the stored response."""
-    fingerprint = hashlib.sha256(
-        (
-            request.method + request.url.path + json.dumps(payload, sort_keys=True, default=str)
-        ).encode()
-    ).hexdigest()
-    lock = int.from_bytes(
-        hashlib.sha256(f"{principal.organization_id}:{principal.user_id}:{key}".encode()).digest()[
-            :8
-        ],
-        signed=True,
-    )
-    session.execute(select(func.pg_advisory_xact_lock(lock)))
-    existing = session.scalar(
-        select(CommandReceipt).where(
-            CommandReceipt.organization_id == principal.organization_id,
-            CommandReceipt.user_id == principal.user_id,
-            CommandReceipt.key == key,
-        )
-    )
-    request.state.command_fingerprint = fingerprint
-    if existing is None:
-        return None
-    if existing.request_hash != fingerprint:
-        raise ApiError(
-            409, "IDEMPOTENCY_CONFLICT", "This action key was used for a different change."
-        )
-    return existing.response
+    request_hash = commands.fingerprint(request.method, request.url.path, payload)
+    request.state.command_fingerprint = request_hash
+    stored: dict[str, object] | None = commands.begin(session, principal, key, request_hash)
+    return stored
 
 
 def finish(
@@ -575,15 +652,7 @@ def finish(
                 422, "NOT_READY", "A booked shipment must stay complete: " + " ".join(issues)
             )
     result = detail(session, shipment)
-    session.add(
-        CommandReceipt(
-            organization_id=principal.organization_id,
-            user_id=principal.user_id,
-            key=key,
-            request_hash=request.state.command_fingerprint,
-            response=result,
-        )
-    )
+    commands.remember(session, principal, key, request.state.command_fingerprint, result)
     session.commit()
     return result
 
@@ -630,16 +699,23 @@ def list_shipments(
         .offset(offset)
         .limit(limit)
     ).all()
-    items = []
-    for shipment in shipments:
-        refs = session.scalars(
-            select(ShipmentReference.raw_value)
-            .where(ShipmentReference.shipment_id == shipment.id)
-            .order_by(ShipmentReference.ref_type)
-            .limit(3)
-        ).all()
-        stops = session.execute(
+    # Related rows for the whole page in three queries, not three per shipment.
+    ids = [shipment.id for shipment in shipments]
+    refs_by: dict[UUID, list[str]] = defaultdict(list)
+    stops_by: dict[UUID, list[Any]] = defaultdict(list)
+    parties: dict[UUID, str] = {}
+    if ids:
+        for shipment_id, raw in session.execute(
+            select(ShipmentReference.shipment_id, ShipmentReference.raw_value)
+            .where(ShipmentReference.shipment_id.in_(ids))
+            .order_by(
+                ShipmentReference.shipment_id, ShipmentReference.ref_type, ShipmentReference.id
+            )
+        ):
+            refs_by[shipment_id].append(raw)
+        for row in session.execute(
             select(
+                ShipmentStop.shipment_id,
                 ShipmentStop.stop_type,
                 Location.name,
                 ShipmentStop.unresolved_location,
@@ -650,10 +726,21 @@ def list_shipments(
             .outerjoin(
                 Appointment, and_(Appointment.stop_id == ShipmentStop.id, Appointment.active)
             )
-            .where(ShipmentStop.shipment_id == shipment.id)
-            .order_by(ShipmentStop.sequence)
-        ).all()
-        party = session.get(Party, shipment.booking_party_id) if shipment.booking_party_id else None
+            .where(ShipmentStop.shipment_id.in_(ids))
+            .order_by(ShipmentStop.shipment_id, ShipmentStop.sequence)
+        ):
+            stops_by[row[0]].append(row[1:])
+        party_ids = {s.booking_party_id for s in shipments if s.booking_party_id}
+        if party_ids:
+            parties = {
+                party_id: name
+                for party_id, name in session.execute(
+                    select(Party.id, Party.name).where(Party.id.in_(party_ids))
+                ).tuples()
+            }
+    items = []
+    for shipment in shipments:
+        stops = stops_by[shipment.id]
         first_time = next((row[3] or row[4] for row in stops if row[3] or row[4]), None)
         items.append(
             {
@@ -661,8 +748,10 @@ def list_shipments(
                 "internal_ref": shipment.internal_ref,
                 "status": shipment.status,
                 "service_type": shipment.service_type,
-                "booking_party": party.name if party else None,
-                "references": list(refs),
+                "booking_party": parties.get(shipment.booking_party_id)
+                if shipment.booking_party_id
+                else None,
+                "references": refs_by[shipment.id][:3],
                 "pickups": sum(1 for row in stops if row[0] == "PICKUP"),
                 "deliveries": sum(1 for row in stops if row[0] == "DELIVERY"),
                 "origin": (stops[0][1] or stops[0][2]) if stops else None,
@@ -804,6 +893,9 @@ def change_status(
         issues = readiness(session, shipment)
         if issues:
             raise ApiError(422, "NOT_READY", "Before booking: " + " ".join(issues))
+    missing = evidence_missing(session, shipment, payload.status)
+    if missing:
+        raise ApiError(409, "CONFIRMATION_REQUIRED", missing)
     shipment.status = payload.status
     shipment.version += 1
     shipment.updated_at = datetime.now(UTC)
@@ -882,3 +974,122 @@ def clone_shipment(
     session.flush()
     write_children(session, principal, shipment, payload)
     return finish(session, principal, request, key, shipment, "CLONE")
+
+
+class ConfirmationInput(Strict):
+    event: Literal["PICKED_UP", "DELIVERED"]
+    local_time: datetime = Field(description="Facility local time, without offset")
+    timezone: str | None = Field(default=None, max_length=64)
+    pod_reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=2000)
+    version: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def local(self) -> "ConfirmationInput":
+        if self.local_time.tzinfo is not None:
+            raise ValueError("Give the facility's local time without an offset; set timezone")
+        if self.pod_reference is not None:
+            self.pod_reference = self.pod_reference.strip() or None
+        if self.pod_reference and self.event != "DELIVERED":
+            raise ValueError("A POD reference belongs to a delivery")
+        return self
+
+
+CONFIRM_ALLOWED = {"PICKED_UP": {"BOOKED", "ACTIVE"}, "DELIVERED": {"ACTIVE", "DELIVERED"}}
+
+
+@router.post("/{shipment_id}/stops/{stop_id}/confirmations")
+def confirm_stop(
+    shipment_id: UUID,
+    stop_id: UUID,
+    payload: ConfirmationInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    """Record what actually happened at a stop. A newer entry replaces the older one."""
+    writer_for_shipments(principal)
+    stored = run_command(session, principal, request, key, payload.model_dump(mode="json"))
+    if stored is not None:
+        return stored
+    shipment = locked(session, principal, shipment_id)
+    if payload.version != shipment.version:
+        raise ApiError(
+            409, "STALE_VERSION", "This shipment changed. Reload it before saving again."
+        )
+    stop = session.scalar(
+        select(ShipmentStop).where(
+            ShipmentStop.id == stop_id, ShipmentStop.shipment_id == shipment.id
+        )
+    )
+    if stop is None:
+        raise ApiError(404, "NOT_FOUND", "This stop is not on the shipment.")
+    expected = "PICKED_UP" if stop.stop_type == "PICKUP" else "DELIVERED"
+    if payload.event != expected:
+        raise ApiError(
+            422, "WRONG_EVENT", f"A {stop.stop_type.lower()} stop is confirmed as {expected}."
+        )
+    if shipment.status not in CONFIRM_ALLOWED[payload.event]:
+        raise ApiError(
+            409,
+            "INVALID_TRANSITION",
+            f"A {shipment.status.lower()} shipment cannot take this confirmation.",
+        )
+    timezone = payload.timezone or session.scalar(
+        select(Appointment.timezone).where(Appointment.stop_id == stop.id, Appointment.active)
+    )
+    if not timezone:
+        raise ApiError(422, "TIMEZONE_REQUIRED", "Set the facility time zone for this stop.")
+    occurred = to_utc(payload.local_time, timezone)
+    assert occurred is not None
+    if occurred > datetime.now(UTC) + timedelta(minutes=15):
+        raise ApiError(422, "FUTURE_TIME", "A confirmation cannot be in the future.")
+    if payload.event == "DELIVERED":
+        feeding = session.scalars(
+            select(CargoLine.pickup_stop_id).where(CargoLine.delivery_stop_id == stop.id)
+        ).all()
+        picked = set(
+            session.scalars(
+                select(StopConfirmation.stop_id).where(
+                    StopConfirmation.stop_id.in_(feeding),
+                    StopConfirmation.event == "PICKED_UP",
+                    StopConfirmation.active,
+                )
+            )
+        )
+        if set(feeding) - picked:
+            raise ApiError(
+                409,
+                "CONFIRMATION_REQUIRED",
+                "Confirm the pickups of the cargo for this stop before its delivery.",
+            )
+    previous = session.scalar(
+        select(StopConfirmation)
+        .where(
+            StopConfirmation.stop_id == stop.id,
+            StopConfirmation.event == payload.event,
+            StopConfirmation.active,
+        )
+        .with_for_update()
+    )
+    if previous is not None:
+        previous.active = False
+        session.flush()
+    session.add(
+        StopConfirmation(
+            organization_id=shipment.organization_id,
+            shipment_id=shipment.id,
+            stop_id=stop.id,
+            event=payload.event,
+            occurred_at=occurred,
+            local_time=payload.local_time,
+            timezone=timezone,
+            pod_reference=payload.pod_reference,
+            notes=payload.notes,
+            recorded_by=principal.user_id,
+        )
+    )
+    shipment.version += 1
+    shipment.updated_at = datetime.now(UTC)
+    return finish(session, principal, request, key, shipment, f"CONFIRM_{payload.event}")

@@ -1,6 +1,7 @@
 # Стан реалізації ModuLoad
 
-Оновлено: **2026-12-15**. Master spec v1.0 прочитано повністю (790 рядків)
+Оновлено: **2026-12-16**. Розділи з датою або позначкою «історичне» описують
+результати на той момент; актуальний стан — таблиця нижче та останні зрізи. Master spec v1.0 прочитано повністю (790 рядків)
 до початкових змін. На прямий запит власниці назву змінено на **ModuLoad**;
 spec v1.1 змінює branding, а не бізнес-вимоги.
 
@@ -23,7 +24,30 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Rate con PDF (ADR 0013) | pypdf + правила → форма перевірки → локації (геокод) + shipment DRAFT; скани не підтримуються | Unit (текст і синтетичний PDF) + PostgreSQL integration + frontend model tests |
 | Фірмовий стиль (ADR 0014) | Палітра ModuLoad, Inter, SVG-логотип/favicon, теми Light/Dark/System з вибором у профілі | Frontend tests + PostgreSQL integration (preferences) |
 | Трипи й диспетчинг (ADR 0015) | Trips (confirmed/planned, завантаженість), заміна водія з причиною, TONU, нарахування; rate con (кілька) у New shipment; повні facility в стопах; лого → головна; міграція 0010 | Unit + PostgreSQL integration + frontend tests |
+| Overview dashboard (ADR 0016) | Тиждень/місяць: дохід, милі, RPM, диспетчери, водії, склад; міграція 0011 | Див. зріз нижче |
+| Виправлення за рев'ю (ADR 0017) | Підтвердження pickup/delivery/POD для статусів, захист незбережених змін, стабільні ID дочірніх записів, пошукові селекти, блокування змін адмін-прав, ідемпотентний advance трекінгу, пакетні запити, спільний модуль команд; міграція 0012 | Див. зріз нижче |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
+
+## Зріз виправлень за рев'ю (ADR 0017) — 2026-12-16
+
+Виконано всі 11 пунктів рев'ю + згортання «Planned workflows» у меню.
+- Shipment: незбережені зміни блокують статус і попереджають при виході/reload;
+  refresh з панелей не затирає введене; CLOSED доступний після DELIVERED.
+- Статуси ACTIVE / DELIVERED / CLOSED потребують підтверджень pickup / delivery / POD
+  (`stop_confirmations`, історія виправлень); перевірка і на API, і в UI.
+- Імпортер: SUM через порожні рядки не падає (тест `test_trip_sum_over_a_blank_row…`).
+- Адмін-права: advisory lock + повторна перевірка виконавця; тест на двох
+  реальних з'єднаннях (`test_admin_concurrency.py`) — один запит 200, другий 403.
+- Стабільні ID references / stops / cargo lines; чужий ID → 422.
+- Пошукові селекти контрагентів/локацій замість перших 100; поточне значення — за ID.
+- Трекінг: `expected_progress` (повтор не просуває), маршрут сесії заморожений.
+- Пакетні запити в списку й detail shipments; спільний `app/commands.py`.
+- Документація: README/AGENTS/status актуалізовані, старі розділи позначені історичними.
+- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff/format OK, mypy OK (38 files),
+  pytest **102 passed**, migration gate (upgrade → check → downgrade до 0011 → upgrade) OK;
+  frontend eslint 0 errors (1 старий warning), tsc OK, vitest **32 passed**, build OK.
+  Скриншоти сторінки shipment (підтвердження, незбережені зміни, пошук) переглянуті.
+- `0012_confirmations` застосована на Supabase до merge (RLS увімкнено, ролі anon/authenticated без прав).
 
 ## Зріз dashboard (ADR 0016) — 2026-12-16
 
@@ -91,7 +115,7 @@ Codex зупинився після backend-частини (migration `0003_flee
 повний набір перевірок з README; після цього оновити цю таблицю фактичними
 результатами. HOS/ELD/CDL, maps і ETA лишаються наступними milestones.
 
-## Що доступно власниці
+## Що доступно власниці (історичне, локальна інсталяція 2026-12-15)
 
 ModuLoad запущена локально: **http://127.0.0.1:5173**. Відкрите окреме Edge
 вікно з demo Admin session. Перезапуск описано в README. Backend — 127.0.0.1:8000,
@@ -114,7 +138,7 @@ PostgreSQL — 127.0.0.1:55432. PID app processes — ignored
 `.local/demo-accounts.json`. Helper `node scripts/open_demo.cjs` читає їх локально,
 відкриває project-owned browser profile та не друкує credentials.
 
-## Архітектура та реалізація
+## Архітектура та реалізація (основа Phase 1; доповнення — в ADR 0006–0017)
 
 - FastAPI/SQLAlchemy/Alembic, React/TypeScript/Vite; ADR 0005 фіксує цей зріз.
 - Portable EDB PostgreSQL 17.12-4 завантажено з офіційного distribution,
@@ -138,7 +162,9 @@ PostgreSQL — 127.0.0.1:55432. PID app processes — ignored
 - Python lock: 44 packages. npm lock включає Playwright; використано встановлений
   Edge, браузер не завантажувався. UI не має зовнішніх fonts/maps/analytics.
 
-## Фактичні перевірки
+## Перевірки Phase 1 (історичні, 2026-12-15)
+
+Актуальні результати перевірок — у зрізах вище.
 
 Команди з project root, frontend-команди з `frontend/`.
 PG URL передано з ignored `.env` без друку credentials.
@@ -189,33 +215,18 @@ Screenshot зроблений після login, без password fields; traces/v
 - Dependency downloads дозволені явно; початковий download approval blocker знято.
   Локальні tests/build виконано з дозволеним sandbox escalation.
 
-## Обмеження та наступні кроки
+## Обмеження та наступні кроки (актуально)
 
-- **Phase 1 ще не завершена.** Organization/user/membership management UI,
-  повна role matrix (Dispatcher/Warehouse/Driver/Accounting тощо), facility scope,
-  drivers/tractors/trailers, warehouse/bin reference resources і відповідні
-  permission tests залишаються наступним зрізом. Поточні Admin/Read-only defaults
-  позначені PROPOSED в ADR, не приписані власниці.
-- Location kind FACILITY не реалізує facility access scope або warehouse custody.
-  DEMO_52FT не дає реальних capacity limits. O01–O15 залишаються OPEN у межах spec.
-- Shipment, stops, handling units, local tasks, receipt/inventory, outbound trips,
-  allocations, finance, import staging/commit ще не реалізовані.
-- Production security не заявляється: локальний HTTP cookie Secure=false,
-  немає TLS/login throttling/security audit. Зовнішнього auth/service немає.
-- UI navigation guard не покриває всі випадки ручної зміни hash/browser history;
-  повний keyboard/accessibility audit ще не виконано.
-- Відоме nonfatal warning: Starlette TestClient deprecates httpx на користь httpx2.
-  npm transitive whatwg-encoding deprecated; browser runner повідомляв про
-  NO_COLOR/FORCE_COLOR. Runtime failures у фінальних checks не виявлено.
-- Перевірено поточний Windows environment; інші OS/Python, Docker Compose path,
-  dependency security audit, backup/restore і повний clean-machine install
-  **не перевірені**. Не вважати ці checks passed.
-- Git safe.directory задано лише per-command; global config не змінено.
-
-Наступний milestone: завершувати решту Phase 1 невеликими перевірюваними зрізами
-з ADR/permission tests; до Phase 2 явно розглянути незавершені gates. Не додавати
-удавані runtime-модулі future phases. Документація/AGENTS оновлені; master spec
-не спрощувався під часткову реалізацію.
+- Не реалізовано: склад (receipt/inventory/bins), локальні задачі, outbound
+  allocations, фінанси (інвойси, settlement), import staging/commit (Phase 3b+ чекає
+  dry-run звіту власниці), реальний трекінг (симулятор прихований).
+- Ролі Admin/Dispatcher/Read-only — запропоновані для прототипу (ADR 0008), не
+  затверджена production matrix. O01–O15 зі spec залишаються OPEN.
+- Hosted-стенд — тестовий, лише синтетичні дані; production security не заявляється
+  (немає security audit, backup/restore не перевірені).
+- Навігація назад/вперед браузером (зміна hash) не блокується guard'ом незбережених
+  змін; reload/закриття вкладки та навігація в застосунку — блокуються.
+- Межі тижня/місяця на дашборді — у UTC.
 
 Raw Excel залишаються локальними. Немає historical import, source uploads,
 external integrations, deployment, destructive migrations/reset чи automatic commits.

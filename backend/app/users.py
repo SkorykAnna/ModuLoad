@@ -1,5 +1,6 @@
 """Organization user administration (ADR 0008). Administrators only."""
 
+import hashlib
 import re
 import secrets
 from datetime import UTC, datetime
@@ -216,6 +217,34 @@ def create_user(payload: UserCreate, principal: AdminWriter, session: Database) 
     return result
 
 
+def lock_admin_changes(session: Database, principal: Principal) -> None:
+    """Serialize role/active changes per organization, then confirm the caller is still an admin.
+
+    Without this, two admins demoting each other at the same moment both see two admins
+    and both succeed, leaving none (review finding, users.py).
+    """
+    key = int.from_bytes(
+        hashlib.sha256(f"admin-roles:{principal.organization_id}".encode()).digest()[:8],
+        signed=True,
+    )
+    session.execute(select(func.pg_advisory_xact_lock(key)))
+    still_admin = session.scalar(
+        select(func.count())
+        .select_from(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.organization_id == principal.organization_id,
+            Membership.user_id == principal.user_id,
+            User.active.is_(True),
+            Membership.roles.contains(["ADMIN"]),
+        )
+    )
+    if not still_admin:
+        raise ApiError(
+            403, "ROLE_FORBIDDEN", "Your admin role was removed. Reload and sign in again."
+        )
+
+
 def active_admins(session: Database, organization_id: UUID) -> int:
     return (
         session.scalar(
@@ -236,6 +265,7 @@ def active_admins(session: Database, organization_id: UUID) -> int:
 def update_user(
     user_id: UUID, payload: UserUpdate, principal: AdminWriter, session: Database
 ) -> UserOutput:
+    lock_admin_changes(session, principal)
     user, membership = member(session, principal, user_id)
     if user.id == principal.user_id and ("ADMIN" not in payload.roles or not payload.active):
         raise ApiError(

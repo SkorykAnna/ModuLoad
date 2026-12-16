@@ -1,5 +1,3 @@
-import hashlib
-import json
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -11,10 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app import commands
 from app.auth import CurrentUser, Principal, Writer
 from app.db.reference_models import (
     AuditEvent,
-    CommandReceipt,
     Driver,
     EquipmentProfile,
     Location,
@@ -388,33 +386,12 @@ def save(
 ) -> dict[str, object]:
     if not can_write(principal.roles, kind):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change this directory.")
-    fingerprint = hashlib.sha256(
-        (
-            request.method
-            + request.url.path
-            + json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-        ).encode()
-    ).hexdigest()
-    lock_key = int.from_bytes(
-        hashlib.sha256(f"{principal.organization_id}:{principal.user_id}:{key}".encode()).digest()[
-            :8
-        ],
-        signed=True,
+    fingerprint = commands.fingerprint(
+        request.method, request.url.path, payload.model_dump(mode="json")
     )
-    session.execute(select(func.pg_advisory_xact_lock(lock_key)))
-    existing = session.scalar(
-        select(CommandReceipt).where(
-            CommandReceipt.organization_id == principal.organization_id,
-            CommandReceipt.user_id == principal.user_id,
-            CommandReceipt.key == key,
-        )
-    )
-    if existing is not None:
-        if existing.request_hash != fingerprint:
-            raise ApiError(
-                409, "IDEMPOTENCY_CONFLICT", "This action key was used for a different change."
-            )
-        return existing.response
+    stored = commands.begin(session, principal, key, fingerprint)
+    if stored is not None:
+        return dict(stored)
     model = MODELS[kind]
     values = payload.model_dump(exclude={"version"})
     if isinstance(payload, ResourceInput):
@@ -520,15 +497,7 @@ def save(
             entity_version=record.version,
         )
     )
-    session.add(
-        CommandReceipt(
-            organization_id=principal.organization_id,
-            user_id=principal.user_id,
-            key=key,
-            request_hash=fingerprint,
-            response=result,
-        )
-    )
+    commands.remember(session, principal, key, fingerprint, result)
     session.commit()
     return result
 

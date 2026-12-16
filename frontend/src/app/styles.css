@@ -335,3 +335,24 @@ label.inline select { width: auto; }
 .cost-row td { color: var(--ml-muted); }
 .trip-miles .link-button { margin: 0 0 0 8px; }
 .dash-table td:first-child { white-space: nowrap; }
+
+/* ---- Review fixes: planned modules folded, search selects, confirmations ---- */
+.planned-modules summary { cursor: pointer; list-style: none; }
+.planned-modules summary::-webkit-details-marker { display: none; }
+.planned-modules summary::after { content: ' ▸'; }
+.planned-modules[open] summary::after { content: ' ▾'; }
+.search-select { position: relative; min-width: 180px; }
+.search-select-value { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; background: var(--ml-surface); color: var(--ml-text); border: 1px solid var(--ml-border-strong); border-radius: 8px; padding: 8px 10px; margin: 0; font-weight: 400; }
+.search-select-value span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-select-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; min-width: 240px; background: var(--ml-surface); border: 1px solid var(--ml-border-strong); border-radius: 10px; box-shadow: 0 8px 24px var(--ml-shadow); padding: 6px; }
+.search-select-menu input { width: 100%; margin-bottom: 4px; }
+.search-select-menu ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.search-select-menu li button { width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 8px; margin: 0; color: var(--ml-text); font-weight: 400; cursor: pointer; }
+.search-select-menu li button:hover, .search-select-menu li button[aria-selected="true"] { background: var(--ml-primary-soft); }
+.search-select-menu small { color: var(--ml-muted); }
+.search-select-empty { color: var(--ml-muted); font-size: 13px; padding: 6px 8px; }
+.field-block { display: flex; flex-direction: column; gap: 4px; }
+.unsaved-notice { border-color: var(--ml-warn-border); background: var(--ml-warn-soft); color: var(--ml-warn-text); }
+.confirm-table td small { display: block; color: var(--ml-muted); font-size: 12px; }
+.confirm-table .confirmed { color: var(--ml-success); font-weight: 600; }
+.confirm-table .muted { color: var(--ml-muted); }

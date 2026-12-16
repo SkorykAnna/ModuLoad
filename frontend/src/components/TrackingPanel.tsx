@@ -126,7 +126,7 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
       <RoadRoutePanel shipmentId={shipmentId} identity={identity} writable={writable} mappable={overview.route_mappable} onRoute={setRoad} />
       {TRACKING_ENABLED && writable && (active ? <div className="row-actions">
         <span className="field-help">{active.label} · {active.external_id} · step {active.progress} of {active.steps_total + 1}</span>
-        <button className="primary" onClick={() => act(`/${active.id}/advance`)} disabled={busy || active.progress > active.steps_total}>Receive next update</button>
+        <button className="primary" onClick={() => act(`/${active.id}/advance`, { expected_progress: active.progress })} disabled={busy || active.progress > active.steps_total}>Receive next update</button>
         <button onClick={() => act(`/${active.id}/stop`)} disabled={busy}>Stop tracking</button>
       </div> : <div className="form-grid">
         <label>Provider<select value={provider} onChange={event => setProvider(event.target.value)}>{overview.providers.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>

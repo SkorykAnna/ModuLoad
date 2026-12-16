@@ -225,3 +225,49 @@ class CargoLine(Base):
             name="measures_nonnegative",
         ),
     )
+
+
+CONFIRMATION_EVENTS = ("PICKED_UP", "DELIVERED")
+
+
+class StopConfirmation(Base):
+    """What actually happened at a stop, entered by a person (ADR 0017).
+
+    Plans and simulated tracking never create these. A correction adds a new row and
+    deactivates the previous one, so the history stays.
+    """
+
+    __tablename__ = "stop_confirmations"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column()
+    shipment_id: Mapped[UUID] = mapped_column()
+    stop_id: Mapped[UUID] = mapped_column()
+    event: Mapped[str] = mapped_column(String(12))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    local_time: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    timezone: Mapped[str] = mapped_column(String(64))
+    pod_reference: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    recorded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "shipment_id"],
+            ["shipments.organization_id", "shipments.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["shipment_id", "stop_id"],
+            ["shipment_stops.shipment_id", "shipment_stops.id"],
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "uq_stop_confirmations_one_active",
+            "stop_id",
+            "event",
+            unique=True,
+            postgresql_where=text("active"),
+        ),
+        CheckConstraint(_in("event", CONFIRMATION_EVENTS), name="event_valid"),
+    )
