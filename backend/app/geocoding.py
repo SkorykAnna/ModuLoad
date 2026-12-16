@@ -70,11 +70,11 @@ def complete_address(item: HasAddress) -> Address | None:
 
 
 def is_mappable(item: HasMapFields | None) -> bool:
-    """Only a complete address that the geocoder matched may appear on maps and routes."""
+    """A complete address with a geocoder match, or an authored demo point (ADR 0018)."""
     return (
         item is not None
         and complete_address(item) is not None
-        and item.geocode_status == "GEOCODED"
+        and item.geocode_status in ("GEOCODED", "DEMO_POINT")
         and item.latitude is not None
         and item.longitude is not None
     )
@@ -113,7 +113,12 @@ def census_lookup(address: Address) -> Match | None:
 
 def geocode_values(address: Address | None) -> dict[str, object]:
     """Column values for a location after (re)geocoding its address."""
-    empty: dict[str, object] = {"latitude": None, "longitude": None, "geocode_source": None}
+    empty: dict[str, object] = {
+        "latitude": None,
+        "longitude": None,
+        "geocode_source": None,
+        "coordinate_precision": None,
+    }
     if address is None:
         return {**empty, "geocode_status": "NONE"}
     try:
@@ -126,5 +131,6 @@ def geocode_values(address: Address | None) -> dict[str, object]:
         "latitude": match.latitude,
         "longitude": match.longitude,
         "geocode_status": "GEOCODED",
+        "coordinate_precision": "ADDRESS_RANGE",
         "geocode_source": f"US Census Geocoder: {match.matched}",
     }
