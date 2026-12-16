@@ -12,7 +12,7 @@ import { SitesMap, type MapSite } from './SitesMap';
 import { TraitsEditor } from './TraitsEditor';
 
 type Row = Record<string, unknown> & { id: string; name: string; active: boolean };
-type Page = { items: Row[]; total: number; offset: number; limit: number; as_of?: string };
+type Page = { items: Row[]; total: number; offset: number; limit: number; as_of?: string; key?: string };
 type Clock = { dataset: string | null; demo_as_of: string | null; base_date: string | null };
 
 const INTRO: Record<DirectoryView, string> = {
@@ -39,9 +39,10 @@ export function DirectoryPage({ view, route, identity }: { view: DirectoryView; 
   const clock = useClock();
   const params = route.params;
   const paramsKey = JSON.stringify(params);
+  const listKey = `${view}:${tab}`;
   const tab = view === 'fleet' ? (params.tab === 'drivers' ? 'drivers' : 'trucks') : view;
   const demo = params.clock === 'demo' && clock?.demo_as_of ? clock.demo_as_of : null;
-  const [page, setPage] = useState<Page | null>(null);
+  const [loaded, setLoaded] = useState<Page | null>(null);
   const [features, setFeatures] = useState<FeatureDefinition[]>([]);
   const [query, setQuery] = useState(route.q);
   const [error, setError] = useState('');
@@ -72,11 +73,13 @@ export function DirectoryPage({ view, route, identity }: { view: DirectoryView; 
     } else {
       search.set('view', view); if (params.ownership) search.set('ownership', params.ownership); path = `/directory/sites?${search}`;
     }
-    request<Page>(path, { signal: controller.signal }).then(result => { setPage(result); setError(''); })
+    request<Page>(path, { signal: controller.signal }).then(result => { setLoaded({ ...result, key: listKey }); setError(''); })
       .catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); });
     return () => controller.abort();
-  }, [view, tab, route.q, route.offset, route.inactive, demo, reload, paramsKey]);
+  }, [view, tab, route.q, route.offset, route.inactive, demo, reload, paramsKey, listKey]);
 
+  // Rows of another list (e.g. trucks while switching to drivers) are never rendered with these columns.
+  const page = loaded?.key === listKey ? loaded : null;
   const columns = columnsFor(tab);
   const newLabel = tab === 'trucks' ? 'New truck' : tab === 'drivers' ? 'New driver' : view === 'brokers' ? 'New broker' : view === 'carriers' ? 'New carrier' : view === 'warehouses' ? 'New warehouse' : 'New facility';
   return <>
@@ -131,6 +134,7 @@ export function DirectoryPage({ view, route, identity }: { view: DirectoryView; 
   </>;
 }
 
+const list = (value: unknown): string[] => Array.isArray(value) ? value as string[] : [];
 type Column = { label: string; render: (row: Row) => ReactNode };
 const name = (row: Row, sub?: ReactNode) => <><strong>{row.name}</strong>{!row.active && <span className="chip chip-warn">Inactive</span>}{sub && <small>{sub}</small>}</>;
 const chips = (items: { code: string; label?: string; quantity: number | null; choice: string | null }[] | undefined) => <div className="chips">{(items ?? []).map(t => <span key={t.code} className="chip">{traitChip(t)}</span>)}</div>;
@@ -142,7 +146,7 @@ function columnsFor(tab: string): Column[] {
     { label: 'Payload', render: row => row.payload_lb ? `${Number(row.payload_lb).toLocaleString('en-US')} lb` : <span className="muted">Unknown</span> },
     { label: 'Service', render: row => <StatusBadge value={String(row.service)} /> },
     { label: 'Movement', render: row => <StatusBadge value={String(row.movement)} /> },
-    { label: 'Crew', render: row => row.crew === 'UNASSIGNED' ? <span className="muted">Unassigned</span> : <>{row.crew === 'TRUE_TEAM' ? 'Team: ' : ''}{(row.drivers as string[]).join(' + ')}</> },
+    { label: 'Crew', render: row => row.crew === 'UNASSIGNED' ? <span className="muted">Unassigned</span> : <>{row.crew === 'TRUE_TEAM' ? 'Team: ' : ''}{list(row.drivers).join(' + ')}</> },
     { label: 'Equipment', render: row => chips(row.features as never) },
   ];
   if (tab === 'drivers') return [
@@ -151,10 +155,10 @@ function columnsFor(tab: string): Column[] {
     { label: 'Availability', render: row => <><StatusBadge value={String(row.availability)} />{row.available_from ? <small>from {when(String(row.available_from))}</small> : null}</> },
     { label: 'Truck', render: row => row.vehicle ? <>{String(row.vehicle)}<small>{row.crew === 'TRUE_TEAM' ? `Team · ${words(String(row.slot))} slot` : 'Solo'}</small></> : <span className="muted">Unassigned</span> },
     { label: 'Scope', render: row => { const s = row.operating_scope as { choice: string; strength: string | null } | undefined; return s ? `${words(s.choice)}${s.strength === 'REQUIRED' ? ' only' : s.strength === 'PREFERRED' ? ' preferred' : ''}` : <span className="muted">—</span>; } },
-    { label: 'Avoids', render: row => (row.avoids as string[]).length ? (row.avoids as string[]).join('; ') : <span className="muted">—</span> },
+    { label: 'Avoids', render: row => list(row.avoids).length ? list(row.avoids).join('; ') : <span className="muted">—</span> },
   ];
   if (tab === 'brokers' || tab === 'carriers') return [
-    { label: tab === 'brokers' ? 'Broker' : 'Carrier', render: row => name(row, (row.roles as string[]).length > 1 ? (row.roles as string[]).map(r => words(r)).join(' + ') : undefined) },
+    { label: tab === 'brokers' ? 'Broker' : 'Carrier', render: row => name(row, list(row.roles).length > 1 ? list(row.roles).map(r => words(r)).join(' + ') : undefined) },
     { label: 'Approval', render: row => <>{row.do_not_use ? <span className="status-badge tone-bad">Do not use</span> : null}<StatusBadge value={String(row.approval_status)} /></> },
     ...(tab === 'brokers' ? [{ label: 'Channels', render: (row: Row) => row.channel_label ? String(row.channel_label) : <span className="muted">Any</span> }] : [
       { label: 'Resources', render: (row: Row) => `${row.vehicles} trucks · ${row.drivers} drivers` }]),
@@ -164,11 +168,11 @@ function columnsFor(tab: string): Column[] {
   return [
     { label: 'Site', render: row => name(row, [row.city, row.state].filter(Boolean).join(', ')) },
     { label: 'Address', render: row => <>{String(row.address_line ?? '')}<small>{String(row.postal_code ?? '')} · {row.geocode_status === 'DEMO_POINT' ? 'approximate demo point' : row.mappable ? 'on the map' : 'not on the map'}</small></> },
-    { label: tab === 'warehouses' ? 'Type' : 'Roles', render: row => (row.capabilities as string[]).length ? (row.capabilities as string[]).map(c => words(c)).join(', ') : <span className="muted">No profile yet</span> },
+    { label: tab === 'warehouses' ? 'Type' : 'Roles', render: row => list(row.capabilities).length ? list(row.capabilities).map(c => words(c)).join(', ') : <span className="muted">No profile yet</span> },
     ...(tab === 'warehouses' ? [{ label: 'Ownership · fees', render: (row: Row) => `${words(String(row.ownership ?? 'UNKNOWN'))} · ${words(String(row.fee_mode ?? 'UNKNOWN'))}` },
       { label: 'Cost · speed', render: (row: Row) => `${words(String(row.cost_assessment ?? 'UNKNOWN'))} · ${words(String(row.handling_speed ?? 'UNKNOWN'))}` }] : []),
-    { label: 'Rules / tags', render: row => <div className="chips">{(row.rules as string[]).map(r => <span key={r} className="chip">{r}</span>)}{(row.tags as { code: string; label: string }[]).map(t => <span key={t.code} className="chip chip-warn">{t.label}</span>)}</div> },
-    { label: 'Issues', render: row => (row.issues as string[]).length ? (row.issues as string[]).map(i => <span key={i} className="chip chip-warn">{i}</span>) : <span className="muted">—</span> },
+    { label: 'Rules / tags', render: row => <div className="chips">{list(row.rules).map(r => <span key={r} className="chip">{r}</span>)}{(Array.isArray(row.tags) ? row.tags as { code: string; label: string }[] : []).map(t => <span key={t.code} className="chip chip-warn">{t.label}</span>)}</div> },
+    { label: 'Issues', render: row => list(row.issues).length ? list(row.issues).map(i => <span key={i} className="chip chip-warn">{i}</span>) : <span className="muted">—</span> },
   ];
 }
 
