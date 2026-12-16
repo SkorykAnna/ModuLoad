@@ -286,7 +286,7 @@ label.inline select { width: auto; }
 .segmented button[aria-pressed="true"] { background: var(--ml-primary); color: var(--ml-on-primary); }
 .segmented button:focus-visible { outline: 2px solid var(--ml-focus); outline-offset: 1px; }
 .segmented.small button { padding: 4px 10px; font-size: 12px; }
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: var(--ml-surface); border: 1px solid var(--ml-border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 1px 2px var(--ml-shadow); }
 .kpi-label { color: var(--ml-muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .kpi-value { color: var(--ml-text); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
@@ -294,7 +294,7 @@ label.inline select { width: auto; }
 .kpi-delta.good { color: var(--ml-success); }
 .kpi-delta.bad { color: var(--ml-danger-text); }
 .kpi-hint { color: var(--ml-muted); font-size: 12px; }
-.dash-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.dash-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .dash-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
 .dash-card { background: var(--ml-surface); border: 1px solid var(--ml-border); border-radius: 12px; padding: 14px 16px; min-width: 0; box-shadow: 0 1px 2px var(--ml-shadow); }
 .dash-card > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
@@ -334,3 +334,4 @@ label.inline select { width: auto; }
 .miles-row small, .history-table td small { color: var(--ml-muted); font-size: 11px; display: block; }
 .cost-row td { color: var(--ml-muted); }
 .trip-miles .link-button { margin: 0 0 0 8px; }
+.dash-table td:first-child { white-space: nowrap; }

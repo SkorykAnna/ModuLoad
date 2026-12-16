@@ -6,6 +6,7 @@ import {
   type Dashboard as Data, type Period,
 } from './dashboardModel';
 
+const loadsLabel = (n: number) => `${count(n)} load${n === 1 ? '' : 's'}`;
 type Unit = 'usd' | 'mi' | 'rpm';
 type Point = { label: string; date: string; value: number | null; detail?: string };
 
@@ -112,8 +113,8 @@ export function Dashboard() {
   const c = data?.current; const p = data?.previous;
   const points = (pick: (d: Data['series'][number]) => number | null, detail?: (d: Data['series'][number]) => string) =>
     (data?.series ?? []).map(d => ({ date: d.date, label: dayLabel(d.date, period), value: pick(d), detail: detail?.(d) }));
-  const revenue = points(d => num(d.revenue), d => `${count(d.loads)} loads`);
-  const loaded = points(d => num(d.loaded_miles), d => `${count(d.loads)} loads`);
+  const revenue = points(d => num(d.revenue), d => loadsLabel(d.loads));
+  const loaded = points(d => num(d.loaded_miles), d => loadsLabel(d.loads));
   const rpm = points(d => num(d.rpm), d => `${money(d.revenue)} over ${miles(d.loaded_miles)}`);
   const dayTable = (rows: Point[], unit: Unit) => <table className="dash-table"><thead><tr><th>Day</th><th className="num">Value</th></tr></thead>
     <tbody>{rows.map(r => <tr key={r.date}><td>{r.label}</td><td className="num">{format(r.value, unit)}</td></tr>)}</tbody></table>;
