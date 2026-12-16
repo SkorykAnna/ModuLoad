@@ -2,13 +2,13 @@ import hashlib
 import secrets
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select, update
 
 from app.db.models import Organization
@@ -52,6 +52,12 @@ class Identity(BaseModel):
     all_facilities: bool
     facility_ids: list[UUID]
     password_change_required: bool
+    ui_theme: Literal["LIGHT", "DARK", "SYSTEM"] = "SYSTEM"
+
+
+class PreferencesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ui_theme: Literal["LIGHT", "DARK", "SYSTEM"]
 
 
 class PasswordChangeInput(BaseModel):
@@ -177,7 +183,22 @@ def identity(principal: Principal, session: Database) -> Identity:
         all_facilities=principal.all_facilities,
         facility_ids=list(principal.facility_ids),
         password_change_required=principal.password_change_required,
+        ui_theme=getattr(session.get(User, principal.user_id), "ui_theme", "SYSTEM"),
     )
+
+
+@router.put("/preferences", response_model=Identity)
+def save_preferences(
+    payload: PreferencesInput, request: Request, principal: SignedIn, session: Database
+) -> Identity:
+    """Appearance is personal: any signed-in user may change their own, nobody else's."""
+    verify_csrf(request, principal)
+    user = session.get(User, principal.user_id)
+    if user is None:
+        raise ApiError(401, "AUTH_REQUIRED", "Sign in to continue.")
+    user.ui_theme = payload.ui_theme
+    session.commit()
+    return identity(principal, session)
 
 
 @router.post("/login", response_model=Identity)

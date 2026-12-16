@@ -6,6 +6,8 @@ import { ReferencePage } from '../components/ReferencePage';
 import { ShipmentsPage } from '../components/ShipmentsPage';
 import { UsersPage } from '../components/UsersPage';
 import { describeRoles, isAdmin } from './permissions';
+import { Brand } from '../components/Brand';
+import { applyTheme, cachedPreference, useTheme, type ThemePreference } from './theme';
 import { labels, navigate, useRoute } from './navigation';
 
 function Overview() {
@@ -35,6 +37,16 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const route = useRoute();
+  useTheme(identity?.ui_theme ?? cachedPreference());
+
+  async function chooseTheme(ui_theme: ThemePreference) {
+    if (!identity) return;
+    applyTheme(ui_theme);
+    setIdentity({ ...identity, ui_theme });
+    try { setIdentity(await request<Identity>('/auth/preferences', { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ ui_theme }) })); }
+    catch (problem) { setError(errorMessage(problem)); }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     request<Identity>('/auth/session', { signal: controller.signal }).then(setIdentity).catch(problem => {
@@ -56,7 +68,7 @@ export function App() {
     finally { setBusy(false); }
   }
   if (loading) return <div className="login-page"><p role="status">Opening ModuLoad...</p></div>;
-  if (!identity) return <div className="login-page"><section className="login-card"><div className="brand login-brand"><span className="brand-mark">M</span><div>ModuLoad<span className="brand-subtitle">Transportation management</span></div></div><span className="demo-badge">LOCAL DEMO</span><h1>Sign in to your workspace</h1><p className="intro">Explore the local demo with the account provided for this workspace.</p>
+  if (!identity) return <div className="login-page"><section className="login-card"><div className="login-brand"><Brand /></div><span className="demo-badge">DEMO</span><h1>Sign in to your workspace</h1><p className="intro">Explore the local demo with the account provided for this workspace.</p>
     <form onSubmit={signIn}>{error && <p role="alert" className="error-banner">{error}</p>}<label>Username<input value={username} autoComplete="username" required onChange={event => setUsername(event.target.value)} /></label><label>Password<input type="password" value={password} autoComplete="current-password" required onChange={event => setPassword(event.target.value)} /></label><button className="primary" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button></form><p className="field-help">Admin manages data and users, Dispatcher edits operational directories, Read-only browses. All initial records are synthetic.</p></section></div>;
   if (identity.password_change_required) return <div className="login-page"><div className="login-card wide"><PasswordChange identity={identity} required onChanged={setIdentity} /><button className="link-button" onClick={signOut} disabled={busy}>Sign out</button></div></div>;
   const admin = isAdmin(identity);
@@ -68,9 +80,17 @@ export function App() {
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true">M</span><div>ModuLoad<span className="brand-subtitle">Transportation management</span></div></div>
+    <aside className="sidebar"><Brand />
       <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button><p className="nav-caption">Operations</p><button className={`nav-button ${route.page === 'shipments' ? 'nav-active' : ''}`} onClick={() => navigate('shipments')}>Shipments</button><p className="nav-caption">Reference workspace</p>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{label}</button>)}{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}<p className="nav-caption">Planned workflows</p><ul className="module-list">{['Local Schedule', 'Warehouse', 'Outbound Planning', 'Trips', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
-    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
+    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
       <main id="main" tabIndex={-1}>{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
+  </div>;
+}
+
+const THEMES: [ThemePreference, string][] = [['LIGHT', 'Light'], ['DARK', 'Dark'], ['SYSTEM', 'System']];
+
+export function ThemeSwitch({ value, onChange, disabled }: { value: ThemePreference; onChange: (theme: ThemePreference) => void; disabled?: boolean }) {
+  return <div className="theme-switch" role="group" aria-label="Appearance">
+    {THEMES.map(([theme, label]) => <button key={theme} type="button" aria-pressed={value === theme} disabled={disabled} onClick={() => onChange(theme)}>{label}</button>)}
   </div>;
 }

@@ -861,3 +861,17 @@ def test_ratecon_pdf_becomes_a_review_draft_and_is_not_stored(workspace):
         "/api/v1/ratecons/parse", headers={**viewer, "Content-Type": "application/pdf"}, content=pdf
     )
     assert denied.status_code == 403
+
+
+def test_each_user_keeps_their_own_theme(workspace):
+    client, _ = workspace
+    viewer = csrf_headers(client, "demo.viewer")
+    assert client.get("/api/v1/auth/session").json()["ui_theme"] == "SYSTEM"
+    assert client.put("/api/v1/auth/preferences", json={"ui_theme": "DARK"}).status_code == 403
+    saved = client.put("/api/v1/auth/preferences", headers=viewer, json={"ui_theme": "DARK"})
+    assert saved.status_code == 200 and saved.json()["ui_theme"] == "DARK"
+    assert client.get("/api/v1/auth/session").json()["ui_theme"] == "DARK"
+    bad = client.put("/api/v1/auth/preferences", headers=viewer, json={"ui_theme": "PINK"})
+    assert bad.status_code == 422
+    csrf_headers(client, "demo.admin")  # another user signs in on the same browser
+    assert client.get("/api/v1/auth/session").json()["ui_theme"] == "SYSTEM"

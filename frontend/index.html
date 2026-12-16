@@ -3,8 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="ModuLoad transportation management — local educational prototype" />
-    <title>ModuLoad · Local demo</title>
+    <meta name="description" content="ModuLoad transportation management — educational TMS prototype for partial loads and mixed fleets" />
+    <meta name="theme-color" content="#142C3D" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Inter via Bunny Fonts: GDPR-friendly mirror, no tracking cookies. -->
+    <link rel="preconnect" href="https://fonts.bunny.net" />
+    <link rel="stylesheet" href="https://fonts.bunny.net/css?family=inter:400,500,600,700&display=swap" />
+    <script>
+      // Apply the cached appearance before first paint to avoid a light/dark flash.
+      try {
+        var p = localStorage.getItem('moduload.theme') || 'SYSTEM';
+        var dark = p === 'DARK' || (p === 'SYSTEM' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
+    <title>ModuLoad</title>
   </head>
   <body>
     <div id="root"></div>

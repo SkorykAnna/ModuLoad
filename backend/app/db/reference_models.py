@@ -32,7 +32,13 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     password_change_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Per-user UI appearance (ADR 0014): LIGHT, DARK or SYSTEM (follow the device).
+    ui_theme: Mapped[str] = mapped_column(String(10), server_default=text("'SYSTEM'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("ui_theme IN ('LIGHT', 'DARK', 'SYSTEM')", name="ui_theme_known"),
+    )
 
 
 class Membership(Base):

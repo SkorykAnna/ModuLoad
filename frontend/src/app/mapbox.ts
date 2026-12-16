@@ -5,7 +5,7 @@ const GL_VERSION = '3.8.0';
 
 // Mapbox GL JS from Mapbox's CDN: no bundled dependency, loaded only where a map is shown.
 type MapboxGl = { accessToken: string; Map: new (options: Record<string, unknown>) => MapInstance; Marker: new (options?: Record<string, unknown>) => MarkerInstance; LngLatBounds: new () => Bounds };
-export type MapInstance = { on: (event: string, handler: () => void) => void; remove: () => void; addSource: (id: string, source: unknown) => void; getSource: (id: string) => { setData: (data: unknown) => void } | undefined; addLayer: (layer: unknown) => void; fitBounds: (bounds: Bounds, options?: unknown) => void; loaded: () => boolean };
+export type MapInstance = { on: (event: string, handler: () => void) => void; remove: () => void; addSource: (id: string, source: unknown) => void; getSource: (id: string) => { setData: (data: unknown) => void } | undefined; addLayer: (layer: unknown) => void; fitBounds: (bounds: Bounds, options?: unknown) => void; loaded: () => boolean; __theme?: string };
 export type MarkerInstance = { setLngLat: (point: [number, number]) => MarkerInstance; setPopup: (popup: unknown) => MarkerInstance; addTo: (map: MapInstance) => MarkerInstance; remove: () => void };
 type Bounds = { extend: (point: [number, number]) => Bounds; isEmpty: () => boolean };
 let loading: Promise<MapboxGl> | null = null;

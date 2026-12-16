@@ -21,6 +21,7 @@ spec v1.1 змінює branding, а не бізнес-вимоги.
 | Truck road routing (ADR 0011) | HERE truck routing short/fast, класи транспорту, hazmat, толи, правила регульованих вантажів; трекінг прихований в UI | Unit + PostgreSQL integration з підміненим HERE; живий виклик перевіряє власниця |
 | Адреси (ADR 0012) | Facility: street/city/state/ZIP обов'язкові, suite/dock; координати лише з US Census Geocoder; карта/маршрут лише для повних адрес; міграція 0009 | Unit + PostgreSQL integration з офлайн-геокодером |
 | Rate con PDF (ADR 0013) | pypdf + правила → форма перевірки → локації (геокод) + shipment DRAFT; скани не підтримуються | Unit (текст і синтетичний PDF) + PostgreSQL integration + frontend model tests |
+| Фірмовий стиль (ADR 0014) | Палітра ModuLoad, Inter, SVG-логотип/favicon, теми Light/Dark/System з вибором у профілі | Frontend tests + PostgreSQL integration (preferences) |
 | Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
 
 ## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15

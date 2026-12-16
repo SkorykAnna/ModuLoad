@@ -1,4 +1,5 @@
-"""Full street addresses; coordinates only from address geocoding (ADR 0012).
+"""Full street addresses; coordinates only from address geocoding (ADR 0012);
+per-user UI theme (ADR 0014).
 
 Revision ID: 0009_addresses
 Revises: 0008_tracking
@@ -23,6 +24,13 @@ NEW_STATUS = (
 
 
 def upgrade() -> None:
+    op.add_column(
+        "users",
+        sa.Column("ui_theme", sa.String(length=10), server_default="SYSTEM", nullable=False),
+    )
+    op.create_check_constraint(
+        op.f("ck_users_ui_theme_known"), "users", "ui_theme IN ('LIGHT', 'DARK', 'SYSTEM')"
+    )
     op.add_column("locations", sa.Column("address_line2", sa.String(length=100), nullable=True))
     op.drop_constraint(op.f("ck_locations_geocode_status_valid"), "locations", type_="check")
     op.create_check_constraint(op.f("ck_locations_geocode_status_valid"), "locations", NEW_STATUS)
@@ -42,3 +50,5 @@ def downgrade() -> None:
     op.drop_constraint(op.f("ck_locations_geocode_status_valid"), "locations", type_="check")
     op.create_check_constraint(op.f("ck_locations_geocode_status_valid"), "locations", OLD_STATUS)
     op.drop_column("locations", "address_line2")
+    op.drop_constraint(op.f("ck_users_ui_theme_known"), "users", type_="check")
+    op.drop_column("users", "ui_theme")
