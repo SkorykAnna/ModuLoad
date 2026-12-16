@@ -105,7 +105,7 @@ class Plan:
         # "(id)" → conflict on the stable ID; "" → any unique conflict (natural keys) is skipped.
         target = f" ON CONFLICT {conflict} DO NOTHING" if conflict else " ON CONFLICT DO NOTHING"
         self.statements.append(
-            (table, code, f"INSERT INTO {table} ({names}) VALUES ({values}){target}")
+            (table, label, f"INSERT INTO {table} ({names}) VALUES ({values}){target}")
         )
 
     def remember(self, code: str, table: str, record_id: UUID, values: dict[str, Any]) -> None:
