@@ -4,8 +4,13 @@ import { blank, buildPayload, mapStatus } from '../src/components/ReferencePage'
 describe('reference payloads', () => {
   it('sends a contracted driver with its carrier and no dimensions', () => {
     const payload = buildPayload('drivers', { ...blank, name: 'Synthetic Driver', ownership: 'CONTRACTED', carrier_party_id: 'carrier-1' });
-    expect(payload).toEqual({ name: 'Synthetic Driver', notes: null, active: true, ownership: 'CONTRACTED', carrier_party_id: 'carrier-1' });
+    expect(payload).toEqual({ name: 'Synthetic Driver', notes: null, active: true, ownership: 'CONTRACTED', carrier_party_id: 'carrier-1', pay_type: null, pay_rate: null });
     expect(payload).not.toHaveProperty('internal_length_in');
+  });
+
+  it('sends driver pay terms only as a pair', () => {
+    expect(buildPayload('drivers', { ...blank, name: 'D', pay_type: 'PER_MILE', pay_rate: '0.62' })).toMatchObject({ pay_type: 'PER_MILE', pay_rate: '0.62' });
+    expect(buildPayload('drivers', { ...blank, name: 'D', pay_type: '', pay_rate: '0.62' })).toMatchObject({ pay_type: null, pay_rate: null });
   });
 
   it('keeps nominal and usable length separate and unknown values null for a vehicle', () => {

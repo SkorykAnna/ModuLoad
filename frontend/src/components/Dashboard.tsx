@@ -105,8 +105,7 @@ export function Dashboard() {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setError('');
-    request<Data>(`/dashboard?period=${period}`, { signal: controller.signal }).then(setData).catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); });
+    request<Data>(`/dashboard?period=${period}`, { signal: controller.signal }).then(next => { setData(next); setError(''); }).catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); });
     return () => controller.abort();
   }, [period]);
 
