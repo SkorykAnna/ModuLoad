@@ -9,6 +9,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Place | State (2026-12-17) |
 |---|---|
 | `main` (GitHub) → https://moduload.vercel.app | R0–R5 merged (`679756f`), production deployment READY, `/api/v1/health/ready` = 200 |
+| branch `r6` | plan R6 steps 2–5 (migrations `0015`–`0018`) and the R-T25 fix; all checks below pass; not merged yet |
 | hosted database (Supabase) | revision **`0014_scenarios`**: migrations 0013 / 0014 applied before the merge, `btree_gist` in schema `extensions`, RLS on every public table (31 feature definitions) |
 | hosted demo data | `resource-demo-v1` not loaded yet: the owner runs `.local\seed_hosted.cmd` (asks for the Supabase connection string, never stores it) |
 | a local Windows installation | `.local\update_local.cmd` brings code, packages, migrations, seeds and npm packages up to date; its log is `.local\update_local.log` |
@@ -26,7 +27,12 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 2b — maps, tracking simulators (ADR 0009) | map, simulated providers (hidden in the UI) | Passed |
 | Phase 3a — import dry run (ADR 0010) | local read-only reader, profiles, classifier, value-free report | Unit tests; the real dry run is run by the owner locally |
 | Truck routing (ADR 0011), addresses (ADR 0012), rate con PDF (ADR 0013), brand (ADR 0014), trips (ADR 0015), overview (ADR 0016) | as described in the ADRs | Passed |
-| Phase 3b–11, plan R6 | **Not started**: staging / review / commit, local tasks, receipts / inventory, trip stops / allocations, execution, finance | — |
+| Phase 3b — importer staging / review / commit | **Deferred** (ADR 0019): needs approved profiles and a reviewed selection; the synthetic packs do not depend on it | Gate recorded, not passed |
+| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`) | **Passed on branch `r6`** |
+| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed on branch `r6`** |
+| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed on branch `r6`** |
+| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed on branch `r6`** |
+| Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
 
 ## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
 
@@ -63,18 +69,39 @@ importer SUM fix.
   authored demo points, 10 crews, 12 shipments S01–S12 with requirements and carrier assignments,
   contacts and traits; 66 fixtures in the manifest.
 
-### Checks on the latest branch head (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
+## Plan R6 — operational execution (branch `r6`, 2026-12-17)
+
+Decisions: [ADR 0019](decisions/0019-operational-custody.md). API (all under `/api/v1`):
+
+| Area | Endpoints |
+|---|---|
+| Local Schedule | `GET/POST /local-tasks`, `GET /local-tasks/{id}`, `POST /local-tasks/{id}/actions` (ASSIGN / DISPATCH / CANCEL), `POST /local-tasks/{id}/events` |
+| Warehouse | `GET /warehouse/facilities`, `GET /warehouse/expected?facility_id=`, `POST /warehouse/receipts`, `GET /warehouse/inventory`, `GET /warehouse/units/{id}`, `POST /warehouse/units/{id}/movements`, `POST /warehouse/units/{id}/reservations`, `POST /warehouse/reservations/{id}/release` |
+| Trip plans | `GET/PUT /trips/{id}/plan`, `POST /trips/{id}/plan/publish`, `GET /trips/{id}/plan/revisions/{n}` |
+| Execution | `GET /trips/{id}/execution`, `POST /trips/{id}/execution/events`, `GET/POST /shipments/{id}/pods` |
+
+Screens: Local Schedule, Warehouse (expected inbound, receiving, stock, unit history, holds,
+reservations), and on each trip a Load plan editor and a Loading and delivery panel.
+
+Master-spec acceptance covered by tests (`backend/tests/integration/`):
+
+| Requirement | Evidence |
+|---|---|
+| FR-02: overlapping tasks of one driver refused; a cancelled task stays; partial pickup leaves the rest; a pickup creates no inventory | `test_local_dispatch.py`, `test_schedule_concurrency.py` (local vs trip race: one 201, one 409) |
+| FR-03: 8 of 10 received → 8 available, 2 pending (here 4 of 6); reserve, release; two concurrent reservations never exceed stock; damage hold not usable | `test_warehouse.py`, `test_two_concurrent_reservations_never_exceed_stock` |
+| FR-04: three shipments in one truck; a delivery frees capacity for the next pickup; one unit never on two trips; cancelling a draft restores stock; publish blocked over capacity | `test_trip_plans.py` |
+| FR-05 / FR-07: dispatch needs first-stop freight on board; immutable manifest; delivered / short / damaged / refused; refused stays on board until returned (on hold); complete only when nothing is on board; POD separate from delivery | `test_execution.py` |
+| Golden E2E | `frontend/e2e/operations.spec.ts` in Microsoft Edge: local pickup → keyboard receipt → plan publish → load → dispatch → deliver → POD, and a 390 px Warehouse view |
+
+### Checks on branch `r6` (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
 
 | Check | Command | Result |
 |---|---|---|
-| Ruff | `ruff check .`, `ruff format --check .` | **Passed** (83 files) |
-| mypy | `mypy app` | **Passed** (49 files) |
-| Migrations | `alembic upgrade head`, `alembic check`, `alembic downgrade 0012_confirmations`, `alembic upgrade head`, `alembic current` | **Passed**, `0014_scenarios (head)` |
-| Backend tests | `python -m pytest` with `TMS_TEST_DATABASE_URL` | **113 passed** |
-| Seed | `seed_demo_clean`; `seed_scenarios` (dry run); `--apply` twice; `--verify` | **Passed**: second apply created 0 rows; verify: 66 fixtures, 0 missing, 0 edited |
-| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 0 lint findings, typecheck clean, **40 tests** in 13 files, build OK |
-| Browser screenshots | Playwright against the seeded database: fleet trucks / drivers, truck crew and equipment, driver credentials and areas, brokers, broker profile, carriers, facilities map, warehouse profile, shipment fit (1360 px, Admin) and driver phones (390 px, Read-only) | **Passed**: 12 pages, no error banners or page errors; reviewed |
-| Browser E2E (`npm run test:e2e`, Edge) | needs a local Windows Edge | **Not run** |
+| Ruff / mypy | `ruff check .`, `ruff format --check .`, `mypy app` | **Passed** |
+| Migrations | `alembic upgrade head`, `alembic check`, downgrade to `0015_local_dispatch` and back | **Passed**, `0018_execution (head)` |
+| Backend tests | `python -m pytest` with `TMS_TEST_DATABASE_URL` | **125 passed** |
+| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 45 tests in 16 files |
+| Browser E2E | `npx playwright test e2e/operations.spec.ts e2e/navigation.spec.ts` (channel `msedge`, Linux Edge) against a seeded database | **2 passed** |
 
 ### Acceptance evidence R-T01 … R-T42
 
@@ -95,7 +122,7 @@ All backend tests below ran on real PostgreSQL in the run above.
 | R-T22 | scenario S02 (`TRACKING` UNSATISFIED, simulator only) | Passed |
 | R-T23 | scenario S04 (one shipment, disjoint lines, no doubled totals) | Passed |
 | R-T24 | `test_saving_keeps_child_ids_and_status_needs_real_confirmations` | Passed |
-| R-T25 | `frontend/tests/navigation.test.ts` (navigation cancelled by the guard) + the shipment dirty guard (ADR 0017) | Passed (unit); browser back / reload check not automated |
+| R-T25 | `frontend/e2e/navigation.spec.ts` in Edge: a cancelled browser Back keeps the unsaved shipment and the forward history, an accepted Back / Forward moves, reload asks first; in-app links and the load plan editor use the same guard | Passed |
 | R-T26 | scenario S08 (`CARRIER_RESOURCES` UNKNOWN, nulls kept) | Passed |
 | R-T27 | scenario test (`RESOURCE_NOT_OF_CARRIER` 422) | Passed |
 | R-T28 | scenario S09 (no receipt / inventory / fees created) | Passed |
@@ -110,30 +137,34 @@ All backend tests below ran on real PostgreSQL in the run above.
 | R-T37 | `test_simulated_tracking_follows_the_route_and_respects_roles` (`expected_progress`, frozen route) | Passed |
 | R-T38 | `test_rt05_to_rt13_…` (archiving an assigned resource → 409 `RESOURCE_ASSIGNED`), contact history in `test_rt01_…` | Passed |
 | R-T39 | `test_fresh_migration_constraints_and_metadata` + the migration commands above | Passed |
-| R-T40 | screenshots at 1360 px and 390 px; table rows are focusable and open with Enter | Partly: keyboard path not automated, Edge E2E not run |
+| R-T40 | screenshots at 1360 px and 390 px; rows focusable and open with Enter; Edge E2E: receiving completed with the keyboard only, Warehouse at 390 px | Passed in Edge on Linux; a run on the owner's Windows Edge is still useful |
 | R-T41 | scenario test (demo clock vs wall clock: V06 is a team at `demo_as_of`, unassigned "now") | Passed |
 | R-T42 | scenario S12 (geometry, unknown weight, broker not approved as separate issues; draft saved) | Passed |
 
 ### Phase 1 gates reviewed
 
 - Resources, RBAC on the new endpoints, organization scope and migration integrity: covered above.
-- Facility scope is enforced for users but there are still no facility-bound warehouse records
-  (they arrive with Phase 5).
+- Facility scope now applies to warehouse receipts, units and stock (Phase 5, branch `r6`).
 - Historical import stays at the dry run (Phase 3a); the synthetic packs do not depend on it. This
   is a deferred gate, not a completed Phase 3.
 
-### Not implemented (plan R6 and later phases)
+### Not implemented / known limits
 
-Local tasks, transport legs, receipts / handling units / inventory ledger, trip stops and
-allocations with segment capacity, loading / manifests / POD execution, finance allocations,
-optimizer, real tracking / HOS. Warehouses and cross-docks are directory records with plans only.
+- Phase 3b import staging and commit (deferred gate), finance allocations, optimizer, real
+  tracking / HOS.
+- POD files are not stored; a POD is a document reference.
+- Local Schedule shows times in UTC; a board in the operating base's time zone is still to do.
+- Floor spots are a nominal 48 × 40 in two-wide estimate; actual loading decides.
+- The synthetic pack creates no tasks, receipts or plans; S09's note still describes the
+  warehouse path as a plan.
 
 ## Resume point
 
-1. Local: run `.local\update_local.cmd` (or the commands in README) and check `.local\update_local.log`
-   for `0014_scenarios (head)` and `"missing": [], "edited": []`.
-2. Hosted demo data: run `.local\seed_hosted.cmd` once.
-3. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
+1. Hosted: apply migrations `0015`–`0018` to Supabase, then merge `r6` into `main` (the health
+   check compares the schema revision).
+2. Local: pull `main`, run `.local/update_local.py` from PyCharm (migrates to `0018`).
+3. Hosted demo data: run `.local\seed_hosted.cmd` once.
+4. Next: Local Schedule in the base time zone; finance allocations (Phase 8).
 
 ## History
 

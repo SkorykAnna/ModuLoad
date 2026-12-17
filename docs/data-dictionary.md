@@ -1,6 +1,6 @@
 # Data dictionary
 
-Current schema head: **`0014_scenarios`** (Alembic revisions `0001` … `0014`, all additive).
+Current schema head: **`0018_execution`** (Alembic revisions `0001` … `0018`, all additive).
 The future logical model is in master spec §6. Every business table has a UUID `id`,
 `organization_id` (scope comes from the session, never from the payload), and — where
 records are edited — a positive `version` for optimistic concurrency and
@@ -69,12 +69,30 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 | shipment_requirements | required truck features, minimum straps / blankets, tracking / team / hazmat / TWIC / PPE (REQUIRED / NOT_REQUIRED / UNKNOWN) |
 | shipment_carrier_assignments | COMPANY_FLEET or EXTERNAL_CARRIER, carrier, vehicle, driver(s), state PROPOSED / PENDING / ACCEPTED / REPLACED / CANCELLED, revision; one current per shipment |
 | shipment_charges | LINEHAUL / ACCESSORIAL / TONU / WAREHOUSE / OTHER_COST, RECEIVABLE or PAYABLE, amount, USD, source MANUAL / RATECON |
-| trips | `trip_number` (TR-…), status, vehicle, driver, miles |
+| trips | `trip_number` (TR-…), status, vehicle, driver, miles, `plan_state` NONE / DRAFT / PUBLISHED, published `plan_revision` |
 | trip_shipments | shipment on a trip with commitment CONFIRMED / TENTATIVE and position |
 | trip_driver_changes | driver / vehicle replacement with reason, place, time and notes |
 | tracking_sessions / tracking_events | simulated provider sessions with a frozen route and normalized events (hidden in the UI) |
 | demo_scenario_manifests | dataset, base date, demo clock (`demo_as_of`), fixture fingerprints for `--verify` |
 
-Not implemented yet: handling units, local tasks, receipts, inventory ledger, trip stops and
-allocations (master spec Phases 4–7). An audit of a reference edit is not a freight or custody
-event.
+## Operations (plan R6, ADR 0019)
+
+| Table | Purpose and key fields |
+|---|---|
+| local_tasks | PICKUP / DELIVERY / TRANSFER / MAINTENANCE / TRAILER_MOVE, planned interval, optional driver and vehicle, state DRAFT → ASSIGNED → DISPATCHED → IN_PROGRESS → COMPLETED / FAILED / CANCELLED, version |
+| transport_legs | one cargo line of a local task: origin, destination, expected quantity |
+| local_task_events | append-only actuals: ARRIVAL / PICKUP (quantity) / DEPARTURE / COMPLETE / FAIL (reason) |
+| warehouse_receipts | what physically arrived at a warehouse or cross-dock: site, shipment, cargo line, optional leg, quantity, damaged quantity, time, notes |
+| handling_units | one homogeneous lot per receipt: label `HU-000001`, site, shipment, cargo line, bin, version |
+| inventory_movements | append-only ledger: RECEIVE / ADJUST_IN / ADJUST_OUT / HOLD / RELEASE_HOLD / MOVE / LOAD (against a reservation), reason where required |
+| inventory_reservations | part of a unit promised to a purpose (a trip), state ACTIVE / RELEASED / CONSUMED |
+| trip_stops | ordered stops of a trip plan: position, site, planned arrival, locked |
+| trip_allocations | freight on a trip by quantity: pickup and delivery stop, cargo line, and for warehouse freight the unit and its reservation |
+| trip_plan_revisions | immutable published plans: revision number, snapshot of stops, allocations and segment loads |
+| trip_freight_events | confirmed custody changes per allocation: LOAD / PICKUP / DELIVER / SHORT / DAMAGE / REFUSE / RETURN |
+| trip_manifests | snapshot of what left with the truck at each dispatch |
+| shipment_pods | proof of delivery received for a shipment: time and document reference |
+
+Balances are projections: on hand = received ± adjustments − loaded; available = on hand −
+on hold − reserved (loaded quantities no longer count against their reservation). No table
+stores a running total.
