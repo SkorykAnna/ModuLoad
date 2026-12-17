@@ -52,10 +52,12 @@ Architecture decisions:
   movement / duty / availability statuses, tractor–trailer couplings;
 - **Shipments**: references, multi-PU/DEL stops, appointment revisions, cargo lines,
   status changes with pickup / delivery / POD confirmations, rate con PDF → draft;
+  documents on the shipment: the rate con PDF, BOL and cargo photo (required before pickup),
+  POD (required to close);
   load requirements, carrier assignment and an explained resource-fit check;
 - **Trips**: confirmed / planned loads, utilisation, driver replacement, TONU, pay;
   a load plan with ordered stops, quantity allocations and capacity per segment; loading,
-  dispatch manifest, delivery outcomes, returns and POD references;
+  dispatch manifest, delivery outcomes, returns and POD uploads;
 - **Local Schedule**: local pickups, deliveries and service tasks with actual events;
 - **Warehouse**: expected inbound, receiving, handling units, bins, holds, adjustments and
   reservations with a full history;
@@ -64,7 +66,8 @@ Architecture decisions:
 - users and roles; Light / Dark / System themes.
 
 Not implemented yet: finance allocations, historical import from Excel (only a local dry
-run exists), POD file storage and real tracking (the simulator is hidden).
+run exists) and real tracking (the simulator is hidden). Documents are kept in the database
+(4 MB per file); object storage, OCR and e-signatures are not built.
 
 ## Environment and dependencies
 

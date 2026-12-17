@@ -8,9 +8,9 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 
 | Place | State (2026-12-17) |
 |---|---|
-| `main` (GitHub) → https://moduload.vercel.app | R0–R6 merged (`7a446ed`), production deployment READY, `/api/v1/health/ready` = 200 |
-| hosted database (Supabase) | revision **`0018_execution`**: migrations 0015–0018 applied before the merge; RLS on every public table |
-| hosted demo data | `resource-demo-v1` not loaded yet: run `.local/seed_hosted.py` from PyCharm (a masked window asks for the Supabase connection string; it is never stored) |
+| `main` (GitHub) → https://moduload.vercel.app | R0–R6 and shipment documents merged, production deployment READY, `/api/v1/health/ready` = 200 |
+| hosted database (Supabase) | revision **`0019_documents`**: migrations 0015–0019 applied before their merges; RLS on every public table |
+| hosted demo data | `resource-demo-v1` loaded with `.local/seed_hosted.py` (verify: 66 fixtures, none missing or edited) |
 | the owner's Windows copy | on `main`; the earlier uncommitted R6 draft is kept in `git stash`; `.local/update_local.py` migrates the local database and reloads the demo pack |
 
 ## Milestones
@@ -31,6 +31,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed** |
 | Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed** |
 | Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed** |
+| Shipment documents (ADR 0020) | rate confirmation kept from the import, BOL + cargo photo before a pickup, POD file to close, soft removal, viewer cannot open files (`0019`) | **Passed** |
 | Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
 
 ## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
@@ -91,6 +92,23 @@ Master-spec acceptance covered by tests (`backend/tests/integration/`):
 | FR-04: three shipments in one truck; a delivery frees capacity for the next pickup; one unit never on two trips; cancelling a draft restores stock; publish blocked over capacity | `test_trip_plans.py` |
 | FR-05 / FR-07: dispatch needs first-stop freight on board; immutable manifest; delivered / short / damaged / refused; refused stays on board until returned (on hold); complete only when nothing is on board; POD separate from delivery | `test_execution.py` |
 | Golden E2E | `frontend/e2e/operations.spec.ts` in Microsoft Edge: local pickup → keyboard receipt → plan publish → load → dispatch → deliver → POD, and a 390 px Warehouse view |
+
+## Shipment documents (2026-12-17)
+
+Decision: [ADR 0020](decisions/0020-shipment-documents.md). API: `GET/POST /shipments/{id}/documents`,
+`GET /shipments/{id}/documents/{doc}/file`, `POST /shipments/{id}/documents/{doc}/remove`.
+UI: a Documents panel on every shipment (checklist per stop, upload, open, remove with a reason);
+the rate-confirmation import stores the PDF; the trip's delivery panel uploads the POD file.
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Type from the file's bytes; RATE_CON only PDF, CARGO_PHOTO only image; 4 MB limit; stop rules; viewer cannot open files; soft removal with a reason | `test_documents.py::test_types_stops_privacy_and_removal` | Passed |
+| PICKED_UP needs BOL + cargo photo; trip PICKUP event needs them at that site; CLOSED needs a POD file per delivery; papers in use cannot be removed | `test_documents.py::test_pickup_needs_bol_and_photo_and_closing_needs_pod`, `test_execution.py`, `test_reference_access.py` | Passed |
+| POD file uploaded from the trip, visible in the shipment checklist | `frontend/e2e/operations.spec.ts` | Passed |
+
+Checks (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18): ruff and mypy clean; `alembic upgrade
+head`, `check`, downgrade to `0018_execution` and back; **127 backend tests passed**; frontend
+lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation passed.
 
 ### Checks before the R6 merge (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
 

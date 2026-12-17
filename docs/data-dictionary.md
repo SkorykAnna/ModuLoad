@@ -1,6 +1,6 @@
 # Data dictionary
 
-Current schema head: **`0018_execution`** (Alembic revisions `0001` … `0018`, all additive).
+Current schema head: **`0019_documents`** (Alembic revisions `0001` … `0019`, all additive).
 The future logical model is in master spec §6. Every business table has a UUID `id`,
 `organization_id` (scope comes from the session, never from the payload), and — where
 records are edited — a positive `version` for optimistic concurrency and
@@ -65,7 +65,7 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 | shipment_stops | sequence, PICKUP / DELIVERY, location or unresolved text, instructions, service minutes |
 | appointments | revisioned windows per stop: local start / end, timezone, UTC, reason, active |
 | cargo_lines | pickup and delivery stop, commodity, quantity + unit, pallets, floor spots, linear inches, weight, piece L × W × H, stackable, raw quantity |
-| stop_confirmations | PICKED_UP / DELIVERED with local time, timezone, POD reference; corrections deactivate the previous row |
+| stop_confirmations | PICKED_UP / DELIVERED with local time, timezone, optional POD reference; corrections deactivate the previous row. PICKED_UP needs a BOL and a cargo photo on the stop, closing needs a POD document per delivery |
 | shipment_requirements | required truck features, minimum straps / blankets, tracking / team / hazmat / TWIC / PPE (REQUIRED / NOT_REQUIRED / UNKNOWN) |
 | shipment_carrier_assignments | COMPANY_FLEET or EXTERNAL_CARRIER, carrier, vehicle, driver(s), state PROPOSED / PENDING / ACCEPTED / REPLACED / CANCELLED, revision; one current per shipment |
 | shipment_charges | LINEHAUL / ACCESSORIAL / TONU / WAREHOUSE / OTHER_COST, RECEIVABLE or PAYABLE, amount, USD, source MANUAL / RATECON |
@@ -92,6 +92,7 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 | trip_freight_events | confirmed custody changes per allocation: LOAD / PICKUP / DELIVER / SHORT / DAMAGE / REFUSE / RETURN |
 | trip_manifests | snapshot of what left with the truck at each dispatch |
 | shipment_pods | proof of delivery received for a shipment: time and document reference |
+| shipment_documents | files kept on a shipment: RATE_CON / BOL / CARGO_PHOTO / POD / OTHER, optional stop, name, detected type, size ≤ 4 MB, SHA-256, notes, uploader; soft removal with a reason (ADR 0020) |
 
 Balances are projections: on hand = received ± adjustments − loaded; available = on hand −
 on hold − reserved (loaded quantities no longer count against their reservation). No table
