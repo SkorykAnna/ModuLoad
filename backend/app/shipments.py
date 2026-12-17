@@ -562,17 +562,17 @@ def write_children(
         )
     )
     for line_id in used_lines:
-        item = next((c for c in payload.cargo_lines if c.id == line_id), None)
+        planned = next((c for c in payload.cargo_lines if c.id == line_id), None)
         previous = lines[line_id]
         if (
-            item is None
+            planned is None
             or any(
-                getattr(item, field) != getattr(previous, field)
+                getattr(planned, field) != getattr(previous, field)
                 for field in ("quantity", "quantity_unit")
             )
             or (
-                payload.stops[item.pickup_stop].id != previous.pickup_stop_id
-                or payload.stops[item.delivery_stop].id != previous.delivery_stop_id
+                payload.stops[planned.pickup_stop].id != previous.pickup_stop_id
+                or payload.stops[planned.delivery_stop].id != previous.delivery_stop_id
             )
         ):
             raise ApiError(
