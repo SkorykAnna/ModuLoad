@@ -4,7 +4,7 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from app.config import Settings
 
-SCHEMA_REVISION = "0014_scenarios"
+SCHEMA_REVISION = "0015_local_dispatch"
 
 
 def build_engine(settings: Settings) -> Engine | None:

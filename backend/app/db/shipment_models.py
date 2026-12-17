@@ -224,6 +224,7 @@ class CargoLine(Base):
     raw_quantity: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
+        UniqueConstraint("shipment_id", "id"),
         ForeignKeyConstraint(
             ["organization_id", "shipment_id"],
             ["shipments.organization_id", "shipments.id"],

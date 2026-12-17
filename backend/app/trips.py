@@ -27,6 +27,7 @@ from app.db.trip_models import (
     TripShipment,
 )
 from app.errors import ApiError
+from app.scheduling import check_resources, lock_schedule
 from app.shipments import locked, writer_for_shipments
 
 router = APIRouter(prefix="/api/v1", tags=["Trips"])
@@ -360,6 +361,8 @@ def list_trips(
 @router.post("/trips", status_code=201)
 def create_trip(payload: TripInput, principal: Writer, session: Database) -> dict[str, Any]:
     writer_for_shipments(principal)
+    lock_schedule(session, principal.organization_id)
+    check_resources(session, principal.organization_id, payload.driver_id, payload.vehicle_id)
     owned(session, principal, Vehicle, payload.vehicle_id, "vehicle")
     owned(session, principal, Driver, payload.driver_id, "driver")
     number = session.scalar(select(TRIP_NUMBERS.next_value()))
@@ -395,6 +398,7 @@ def update_trip(
     trip_id: UUID, payload: TripUpdate, principal: Writer, session: Database
 ) -> dict[str, Any]:
     writer_for_shipments(principal)
+    lock_schedule(session, principal.organization_id)
     trip = trip_locked(session, principal, trip_id)
     if payload.version != trip.version:
         raise ApiError(409, "STALE_VERSION", "This trip changed. Reload it before saving again.")
@@ -428,6 +432,10 @@ def update_trip(
         if payload.status == "DISPATCHED" and not (trip.driver_id and trip.vehicle_id):
             raise ApiError(422, "NOT_READY", "Assign a driver and a truck before dispatch.")
         trip.status = payload.status
+    if trip.status in OPEN_TRIP:
+        check_resources(
+            session, principal.organization_id, trip.driver_id, trip.vehicle_id, trip_id=trip.id
+        )
     trip.version += 1
     trip.updated_at = datetime.now(UTC)
     audit(session, principal, "trip", trip.id, payload.status or "UPDATED", trip.version)
@@ -496,6 +504,7 @@ def change_driver(
 ) -> dict[str, Any]:
     """Recovery / reassignment: keeps who had the load, who takes it, why, where and when."""
     writer_for_shipments(principal)
+    lock_schedule(session, principal.organization_id)
     trip = trip_locked(session, principal, trip_id)
     if trip.status not in OPEN_TRIP:
         raise ApiError(409, "TRIP_CLOSED", f"{trip.trip_number} is {trip.status.lower()}.")
@@ -505,6 +514,7 @@ def change_driver(
     owned(session, principal, Vehicle, payload.to_vehicle_id, "vehicle")
     new_driver = payload.to_driver_id if payload.to_driver_id else trip.driver_id
     new_vehicle = payload.to_vehicle_id if payload.to_vehicle_id else trip.vehicle_id
+    check_resources(session, principal.organization_id, new_driver, new_vehicle, trip_id=trip.id)
     if new_driver == trip.driver_id and new_vehicle == trip.vehicle_id:
         raise ApiError(422, "NOTHING_CHANGES", "That driver and truck are already on the trip.")
     occurred = payload.occurred_at or datetime.now(UTC)
