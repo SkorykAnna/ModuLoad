@@ -6,15 +6,12 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 
 ## Where the code is
 
-| Place | State |
+| Place | State (2026-12-17) |
 |---|---|
-| `main` (GitHub, deployed to https://moduload.vercel.app) | up to the review fixes (R0), migration head `0012_confirmations` |
-| branch **`resources-r1`** (GitHub) | R0 + R1–R5 of the resource plan, migration head **`0014_scenarios`**; not merged, not deployed |
-| hosted database (Supabase) | revision `0012_confirmations` (checked 2026-12-17); `0013` / `0014` not applied, the resource seed not applied |
-| a local Windows installation | not checked from here: run `alembic current` (see "Resume point") |
-
-The branch is not merged because merging deploys to Vercel and the hosted database would first
-need migrations `0013` / `0014` (ADR 0007). Both steps wait for the owner's go-ahead.
+| `main` (GitHub) → https://moduload.vercel.app | R0–R5 merged (`679756f`), production deployment READY, `/api/v1/health/ready` = 200 |
+| hosted database (Supabase) | revision **`0014_scenarios`**: migrations 0013 / 0014 applied before the merge, `btree_gist` in schema `extensions`, RLS on every public table (31 feature definitions) |
+| hosted demo data | `resource-demo-v1` not loaded yet: the owner runs `.local\seed_hosted.cmd` (asks for the Supabase connection string, never stores it) |
+| a local Windows installation | `.local\update_local.cmd` brings code, packages, migrations, seeds and npm packages up to date; its log is `.local\update_local.log` |
 
 ## Milestones
 
@@ -133,15 +130,10 @@ optimizer, real tracking / HOS. Warehouses and cross-docks are directory records
 
 ## Resume point
 
-1. Owner review of branch `resources-r1` (local checkout: `git fetch origin` then
-   `git checkout resources-r1`).
-2. Local database: `alembic -c backend/alembic.ini upgrade head` (→ `0014_scenarios`), then
-   `python -m app.seed_scenarios` (dry run) and `python -m app.seed_scenarios --apply`.
-3. With the owner's go-ahead: apply `0013` / `0014` to Supabase (`btree_gist` in schema
-   `extensions`, RLS enabled and `anon` / `authenticated` revoked on the new tables), merge to
-   `main`, check `/api/v1/health/ready`, optionally load the synthetic pack with
-   `--emit-sql`.
-4. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
+1. Local: run `.local\update_local.cmd` (or the commands in README) and check `.local\update_local.log`
+   for `0014_scenarios (head)` and `"missing": [], "edited": []`.
+2. Hosted demo data: run `.local\seed_hosted.cmd` once.
+3. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
 
 ## History
 
