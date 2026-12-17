@@ -494,9 +494,14 @@ def save_plan(
             and row.quantity == item.quantity
             and row.reservation_id is not None
         )
+        reservation_id = row.reservation_id if row is not None and same_claim else None
         if row is not None and not same_claim:
             release_reservation(session, row.reservation_id, "Trip plan changed")
-            row.reservation_id = None
+            session.flush()
+        if item.unit_id is not None and not same_claim:
+            # Reserve before the allocation row is written: it must never hold a unit
+            # without its reservation.
+            reservation_id = reserve_unit(session, principal, item, stop_rows, purpose)
         if row is None:
             row = TripAllocation(organization_id=org, trip_id=trip.id)
             session.add(row)
@@ -504,8 +509,7 @@ def save_plan(
         row.pickup_stop_id = stop_rows[item.pickup_stop].id
         row.delivery_stop_id = stop_rows[item.delivery_stop].id
         row.unit_id, row.quantity = item.unit_id, item.quantity
-        if item.unit_id is not None and not same_claim:
-            row.reservation_id = reserve_unit(session, principal, item, stop_rows, purpose)
+        row.reservation_id = reservation_id
         session.flush()
     # Stops that left the plan go last: no remaining allocation refers to them now.
     for stop_id, stop in existing_stops.items():
