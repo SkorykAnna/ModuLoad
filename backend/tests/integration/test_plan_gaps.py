@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Acceptance cases of the resource-directory plan not covered elsewhere (§16: R-T32, R-T34)."""
 
 from datetime import date
