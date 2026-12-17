@@ -130,7 +130,7 @@ def balances(session: Session, unit_ids: list[UUID]) -> dict[UUID, dict[str, Dec
         return result
     signed = case(
         (InventoryMovement.kind.in_(("RECEIVE", "ADJUST_IN")), InventoryMovement.quantity),
-        (InventoryMovement.kind == "ADJUST_OUT", -InventoryMovement.quantity),
+        (InventoryMovement.kind.in_(("ADJUST_OUT", "LOAD")), -InventoryMovement.quantity),
         else_=0,
     )
     held = case(
@@ -151,6 +151,18 @@ def balances(session: Session, unit_ids: list[UUID]) -> dict[UUID, dict[str, Dec
         .group_by(InventoryReservation.unit_id)
     ):
         result[unit]["reserved"] = Decimal(reserved or 0)
+    # Loaded freight has left: it no longer counts against its reservation.
+    for unit, loaded in session.execute(
+        select(InventoryMovement.unit_id, func.sum(InventoryMovement.quantity))
+        .join(InventoryReservation, InventoryReservation.id == InventoryMovement.reservation_id)
+        .where(
+            InventoryMovement.unit_id.in_(unit_ids),
+            InventoryMovement.kind == "LOAD",
+            InventoryReservation.state == "ACTIVE",
+        )
+        .group_by(InventoryMovement.unit_id)
+    ):
+        result[unit]["reserved"] -= Decimal(loaded or 0)
     for values in result.values():
         values["available"] = values["on_hand"] - values["hold"] - values["reserved"]
     return result

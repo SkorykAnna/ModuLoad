@@ -17,6 +17,7 @@ from app.dashboard import router as dashboard_router
 from app.db.health import build_engine, check_database
 from app.directories import router as directories_router
 from app.errors import ApiError
+from app.execution import router as execution_router
 from app.local_dispatch import router as local_dispatch_router
 from app.ratecon_api import router as ratecon_router
 from app.references import router as reference_router
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(local_dispatch_router)
     application.include_router(warehouse_router)
     application.include_router(trip_plans_router)
+    application.include_router(execution_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:

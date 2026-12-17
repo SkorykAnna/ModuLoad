@@ -366,6 +366,14 @@ def save_plan(
         raise ApiError(
             409, "PLAN_LOCKED", f"{trip.trip_number} is {trip.status.lower()}; its plan is final."
         )
+    from app.db.execution_models import TripFreightEvent
+
+    if session.scalar(select(TripFreightEvent.id).where(TripFreightEvent.trip_id == trip.id)):
+        raise ApiError(
+            409,
+            "PLAN_IN_EXECUTION",
+            "Freight of this plan is already on board; record its outcome instead of re-planning.",
+        )
     org = principal.organization_id
     existing_stops = {
         s.id: s for s in session.scalars(select(TripStop).where(TripStop.trip_id == trip.id))

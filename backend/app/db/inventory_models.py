@@ -28,7 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.models import Base
 
 HU_NUMBERS = Sequence("handling_unit_number_seq", metadata=Base.metadata)
-MOVEMENT_KINDS = ("RECEIVE", "ADJUST_IN", "ADJUST_OUT", "HOLD", "RELEASE_HOLD", "MOVE")
+MOVEMENT_KINDS = ("RECEIVE", "ADJUST_IN", "ADJUST_OUT", "HOLD", "RELEASE_HOLD", "MOVE", "LOAD")
 
 
 class WarehouseReceipt(Base):
@@ -123,6 +123,8 @@ class InventoryMovement(Base):
     quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     bin: Mapped[str | None] = mapped_column(String(40))
     reason: Mapped[str | None] = mapped_column(Text)
+    # LOAD consumes part of a reservation: the freight leaves the warehouse on a trip.
+    reservation_id: Mapped[UUID | None] = mapped_column()
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     recorded_at: Mapped[datetime] = mapped_column(
@@ -133,9 +135,18 @@ class InventoryMovement(Base):
             ["organization_id", "unit_id"],
             ["handling_units.organization_id", "handling_units.id"],
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "reservation_id"],
+            ["inventory_reservations.organization_id", "inventory_reservations.id"],
+            name="fk_inventory_movements_reservation",
+        ),
         CheckConstraint(
-            "kind IN ('RECEIVE', 'ADJUST_IN', 'ADJUST_OUT', 'HOLD', 'RELEASE_HOLD', 'MOVE')",
+            "kind IN ('RECEIVE', 'ADJUST_IN', 'ADJUST_OUT', 'HOLD', 'RELEASE_HOLD', 'MOVE', "
+            "'LOAD')",
             name="kind_valid",
+        ),
+        CheckConstraint(
+            "(kind = 'LOAD') = (reservation_id IS NOT NULL)", name="load_has_reservation"
         ),
         CheckConstraint(
             "(kind = 'MOVE' AND quantity IS NULL AND bin IS NOT NULL) OR "
@@ -143,7 +154,7 @@ class InventoryMovement(Base):
             name="quantity_valid",
         ),
         CheckConstraint(
-            "kind IN ('RECEIVE', 'MOVE') OR length(trim(coalesce(reason, ''))) > 0",
+            "kind IN ('RECEIVE', 'MOVE', 'LOAD') OR length(trim(coalesce(reason, ''))) > 0",
             name="reason_required",
         ),
     )
@@ -171,10 +182,8 @@ class InventoryReservation(Base):
         ),
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("length(trim(purpose)) > 0", name="purpose_not_blank"),
-        CheckConstraint("state IN ('ACTIVE', 'RELEASED')", name="state_valid"),
+        CheckConstraint("state IN ('ACTIVE', 'RELEASED', 'CONSUMED')", name="state_valid"),
         CheckConstraint(
-            "(state = 'ACTIVE' AND released_at IS NULL) OR "
-            "(state = 'RELEASED' AND released_at IS NOT NULL)",
-            name="release_consistent",
+            "(state = 'RELEASED') = (released_at IS NOT NULL)", name="release_consistent"
         ),
     )

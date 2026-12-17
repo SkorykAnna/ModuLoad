@@ -435,8 +435,19 @@ def update_trip(
             raise ApiError(
                 409, "PLAN_NOT_PUBLISHED", "Publish the load plan before dispatching this trip."
             )
+        if payload.status == "DISPATCHED":
+            from app.execution import before_dispatch
+
+            before_dispatch(session, principal, trip)
+        if payload.status == "COMPLETED":
+            from app.execution import before_complete
+
+            before_complete(session, trip)
         if payload.status == "CANCELLED":
+            from app.execution import before_cancel
             from app.trip_plans import release_trip_reservations
+
+            before_cancel(session, trip)
 
             release_trip_reservations(session, trip, f"Trip {trip.trip_number} cancelled")
         trip.status = payload.status
