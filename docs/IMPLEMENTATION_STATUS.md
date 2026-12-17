@@ -72,7 +72,7 @@ importer SUM fix.
 | Migrations | `alembic upgrade head`, `alembic check`, `alembic downgrade 0012_confirmations`, `alembic upgrade head`, `alembic current` | **Passed**, `0014_scenarios (head)` |
 | Backend tests | `python -m pytest` with `TMS_TEST_DATABASE_URL` | **113 passed** |
 | Seed | `seed_demo_clean`; `seed_scenarios` (dry run); `--apply` twice; `--verify` | **Passed**: second apply created 0 rows; verify: 66 fixtures, 0 missing, 0 edited |
-| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 0 lint findings, typecheck clean, **40 tests** in 13 files, build OK |
+| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 0 lint findings, typecheck clean, **42 tests** in 13 files, build OK |
 | Browser screenshots | Playwright against the seeded database: fleet trucks / drivers, truck crew and equipment, driver credentials and areas, brokers, broker profile, carriers, facilities map, warehouse profile, shipment fit (1360 px, Admin) and driver phones (390 px, Read-only) | **Passed**: 12 pages, no error banners or page errors; reviewed |
 | Browser E2E (`npm run test:e2e`, Edge) | needs a local Windows Edge | **Not run** |
 
@@ -95,7 +95,7 @@ All backend tests below ran on real PostgreSQL in the run above.
 | R-T22 | scenario S02 (`TRACKING` UNSATISFIED, simulator only) | Passed |
 | R-T23 | scenario S04 (one shipment, disjoint lines, no doubled totals) | Passed |
 | R-T24 | `test_saving_keeps_child_ids_and_status_needs_real_confirmations` | Passed |
-| R-T25 | `frontend/tests/navigation.test.ts` (navigation cancelled by the guard) + the shipment dirty guard (ADR 0017) | Passed (unit); browser back / reload check not automated |
+| R-T25 | `frontend/tests/navigation.test.ts`: in-app links, browser Back / Forward and typed URLs all ask the open editor; a refused Back / Forward is undone with `history.go()` so the history list stays intact. Checked in Chromium (2026-12-17): refused Back keeps `#/shipments?id=…`, allowed Back moves, refused Forward stays. Reload / tab close use `beforeunload` | Passed |
 | R-T26 | scenario S08 (`CARRIER_RESOURCES` UNKNOWN, nulls kept) | Passed |
 | R-T27 | scenario test (`RESOURCE_NOT_OF_CARRIER` 422) | Passed |
 | R-T28 | scenario S09 (no receipt / inventory / fees created) | Passed |
