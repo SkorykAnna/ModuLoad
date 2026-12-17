@@ -8,6 +8,40 @@ multi-delivery shipments, consolidation and a mixed fleet.
 - Actual results and next gates: [implementation status](docs/IMPLEMENTATION_STATUS.md)
 - Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [Master spec](docs/TMS_MASTER_SPEC.md) | Target product, roles, data rules, phases |
+| [Implementation status](docs/IMPLEMENTATION_STATUS.md) | What is built and verified, acceptance evidence, resume point |
+| [Resource directory plan](docs/RESOURCE_DIRECTORY_DEVELOPMENT_PLAN.md) | Current work package: directories, crews, scenarios (R0–R6), tests R-T01–R-T42 |
+| [US equipment and regulations](docs/US_EQUIPMENT_AND_REGULATIONS.md) | Trailer types, dimensions, weights, driver rules used by the checks |
+| [Demo data policy](docs/DEMO_DATA_POLICY.md) | Synthetic data only; what never leaves a local machine |
+| [Data dictionary](docs/data-dictionary.md) | Tables and columns of the current schema |
+| [Import profiles](docs/import-profiles.md) | Local Excel dry-run profiles |
+| [Brand](docs/brand/README.md) | Logo, palette, Light / Dark / System themes |
+
+Architecture decisions:
+
+  - [ADR 0001](docs/decisions/0001-local-foundation-stack.md) — Local modular monolith
+  - [ADR 0002](docs/decisions/0002-domain-identity-boundaries.md) — Entity and identity boundaries
+  - [ADR 0003](docs/decisions/0003-source-profiles.md) — Source profiles and the local audit
+  - [ADR 0004](docs/decisions/0004-demo-equipment.md) — Nominal 52 ft and unknown capacities
+  - [ADR 0005](docs/decisions/0005-local-reference-demo.md) — Product name and local reference directories
+  - [ADR 0006](docs/decisions/0006-mixed-fleet-and-operating-models.md) — Mixed fleet, carriers and independent operating models
+  - [ADR 0007](docs/decisions/0007-hosted-test-deployment.md) — Hosted test deployment (Vercel + Supabase)
+  - [ADR 0008](docs/decisions/0008-users-roles-facility-scope.md) — Users, roles and facility scope (Phase 1)
+  - [ADR 0009](docs/decisions/0009-maps-and-simulated-tracking.md) — Maps and simulated tracking providers (Phase 2b)
+  - [ADR 0010](docs/decisions/0010-import-dry-run.md) — Local Excel import dry run with a value-free report
+  - [ADR 0011](docs/decisions/0011-truck-road-routing.md) — Truck routes through the HERE Routing API v8
+  - [ADR 0012](docs/decisions/0012-addresses-and-geocoding.md) — Full addresses; coordinates only from address geocoding
+  - [ADR 0013](docs/decisions/0013-ratecon-pdf-import.md) — Rate confirmation PDF → draft shipment
+  - [ADR 0014](docs/decisions/0014-brand-theme.md) — ModuLoad brand: Light / Dark / System
+  - [ADR 0015](docs/decisions/0015-trips-dispatch.md) — Trips, confirmed and planned partials, driver change, TONU, charges
+  - [ADR 0016](docs/decisions/0016-dashboard-metrics.md) — Overview page: week / month, miles, RPM, dispatchers, drivers, warehouse
+  - [ADR 0017](docs/decisions/0017-review-fixes-confirmations.md) — Review fixes: stop confirmations and save integrity
+  - [ADR 0018](docs/decisions/0018-resource-directories-and-demo-scenarios.md) — Resource directories, crews and the synthetic scenario pack
+
 ## What works today
 
 - **Directories**: Company Fleet (trucks and drivers), Brokers, Carriers, Facilities,
