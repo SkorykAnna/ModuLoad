@@ -36,6 +36,7 @@ from app.errors import ApiError
 from app.permissions import facility_allowed
 from app.scenarios import cargo_unit
 from app.shipments import writer_for_shipments
+from app.timezones import site_zone
 from app.trips import audit, trip_locked
 from app.warehouse import STORAGE, balances, qty
 
@@ -290,6 +291,7 @@ def plan_view(session: Session, trip: Trip) -> dict[str, Any]:
                 "location_name": locations[s.location_id].name,
                 "city": locations[s.location_id].city,
                 "state": locations[s.location_id].state,
+                "timezone": site_zone(locations[s.location_id]),
                 "planned_arrival": s.planned_arrival.astimezone(UTC).isoformat()
                 if s.planned_arrival
                 else None,

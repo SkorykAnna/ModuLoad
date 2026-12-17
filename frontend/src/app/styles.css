@@ -105,6 +105,11 @@ footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--ml-bor
 .field-help { font-size: 12px; color: var(--ml-muted); font-weight: 400; margin: 8px 0; }
 .account-label { display: block; font-size: 11px; margin-top: 5px; color: var(--ml-muted); }
 .topbar-actions { display: flex; align-items: center; gap: 14px; }
+.header-clock { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--ml-border); border-radius: 8px; white-space: nowrap; }
+.header-clock time strong { font-variant-numeric: tabular-nums; color: var(--ml-text); font-size: 14px; }
+.header-clock time span { color: var(--ml-muted); }
+.header-clock select { border: 0; background: transparent; color: inherit; font: inherit; max-width: 190px; padding: 4px; }
+.zone-note { color: var(--ml-muted); font-size: 12px; }
 .directory-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 30px; }
 .directory-card { display: grid; gap: 10px; text-align: left; padding: 23px; border: 1px solid var(--ml-border); font-weight: 600; border-radius: 8px; }
 .directory-card strong { font-size: 35px; font-weight: 650; }
@@ -145,7 +150,7 @@ td button { font-size: 11px; padding: 7px 10px; }
 @media (max-width: 1150px) { .reference-layout.has-editor { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .sidebar { width: 218px; padding-inline: 14px; } main { padding: 30px 24px; } .topbar { padding-inline: 24px; } .brand { font-size: 15px; } }
 @media (max-width: 680px) { .app-layout { display: block; } .sidebar { width: 100%; padding: 18px 22px; } .brand { margin: 0; } .sidebar nav, .sidebar-note { display: none; } main { padding: 26px 20px; } .topbar { height: 56px; padding-inline: 20px; } .flow { grid-template-columns: 1fr; } .flow li + li { border-left: 0; border-top: 1px solid var(--ml-border); } .flow li > span { margin-bottom: 8px; } .panel-heading, .health-row { padding: 18px; } .health-row { align-items: flex-start; } }
-@media (max-width: 680px) { .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; } .sidebar .module-list, .sidebar .nav-caption { display: none; } .nav-button { width: auto; font-size: 11px; padding: 8px; } .topbar { height: auto; min-height: 68px; gap: 12px; } .topbar-actions { gap: 6px; } .topbar .demo-badge { display: none; } .directory-cards { grid-template-columns: 1fr; } .directory-card { grid-template-columns: 1fr auto; } .directory-card strong { grid-column: 2; grid-row: 1 / span 2; } .row-heading { flex-wrap: wrap; margin-bottom: 18px; } .row-heading > button { margin-top: 0; } .pagination { flex-wrap: wrap; } }
+@media (max-width: 680px) { .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; } .sidebar .module-list, .sidebar .nav-caption { display: none; } .nav-button { width: auto; font-size: 11px; padding: 8px; } .topbar { height: auto; min-height: 68px; gap: 12px; } .topbar-actions { gap: 6px; } .topbar .demo-badge { display: none; } .header-clock time span { display: none; } .header-clock select { max-width: 120px; } .directory-cards { grid-template-columns: 1fr; } .directory-card { grid-template-columns: 1fr auto; } .directory-card strong { grid-column: 2; grid-row: 1 / span 2; } .row-heading { flex-wrap: wrap; margin-bottom: 18px; } .row-heading > button { margin-top: 0; } .pagination { flex-wrap: wrap; } }
 .success-banner { background: var(--ml-success-soft); border-left: 3px solid var(--ml-success); padding: 10px 14px; font-size: 13px; }
 .secret-notice code { font-size: 15px; background: var(--ml-surface); padding: 4px 8px; border: 1px solid var(--ml-border); border-radius: 4px; user-select: all; }
 .row-actions { display: flex; gap: 8px; justify-content: flex-end; }

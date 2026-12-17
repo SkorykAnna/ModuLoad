@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
+import { displayZone, formatIn } from '../app/timeZone';
 import { loadMapbox, mapboxToken, type MapInstance, type MarkerInstance } from '../app/mapbox';
 import { RoadRoutePanel } from './RoadRoutePanel';
 import { cssColor, useAppliedTheme } from '../app/theme';
@@ -12,7 +13,7 @@ export type TrackingOverview = { route: RouteStop[]; route_mappable: boolean; pr
 /** Tracking (MacroPoint / Trucker Tools / ELD simulators) is parked by the owner; the map stays. */
 const TRACKING_ENABLED = false;
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }) : '—');
+const fmt = (iso: string | null) => formatIn(iso, displayZone());
 const point = (lat: string, lon: string): [number, number] => [Number(lon), Number(lat)];
 
 /** GeoJSON for the planned straight-line route and the latest session's breadcrumb. */
@@ -133,7 +134,7 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
         <div className="align-end"><button className="primary" onClick={() => act('', { provider, ...(vehicle ? { vehicle_id: vehicle } : {}) })} disabled={busy || !overview.route_mappable || !['BOOKED', 'ACTIVE'].includes(status)}>Start tracking</button></div>
         {!['BOOKED', 'ACTIVE'].includes(status) && <p className="field-help">Tracking starts once the shipment is booked.</p>}
       </div>)}
-      {TRACKING_ENABLED && overview.events.length > 0 && <div className="table-scroll"><table><thead><tr><th>Time (UTC)</th><th>Event</th><th>Position</th><th>Stop</th><th>ETA next stop</th></tr></thead>
+      {TRACKING_ENABLED && overview.events.length > 0 && <div className="table-scroll"><table><thead><tr><th>Time</th><th>Event</th><th>Position</th><th>Stop</th><th>ETA next stop</th></tr></thead>
         <tbody>{[...overview.events].reverse().slice(0, 12).map(event => <tr key={event.id}><td>{fmt(event.occurred_at)}</td><td>{event.event_type}</td><td>{Number(event.latitude).toFixed(3)}, {Number(event.longitude).toFixed(3)}</td><td>{stopName(event.stop_id)}</td><td>{fmt(event.eta_utc)}</td></tr>)}</tbody></table></div>}
     </div>
   </section>;

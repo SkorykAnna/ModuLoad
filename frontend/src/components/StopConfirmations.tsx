@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type RecordData } from '../api/client';
+import { zoneAbbr, zoneLabel } from '../app/timeZone';
 import type { ShipmentDetail } from './shipmentModel';
 
 type Stop = ShipmentDetail['stops'][number];
@@ -30,7 +31,7 @@ export function StopConfirmations({ shipment, identity, writable, blocked, names
 
   function start(stop: Stop) {
     const existing = stop.confirmations?.[0];
-    setForm({ local_time: existing?.local_time ?? nowLocal(stop.appointment?.timezone ?? null), pod_reference: existing?.pod_reference ?? '', notes: existing?.notes ?? '' });
+    setForm({ local_time: existing?.local_time ?? nowLocal(stop.timezone ?? stop.appointment?.timezone ?? null), pod_reference: existing?.pod_reference ?? '', notes: existing?.notes ?? '' });
     setOpen(stop.id); setError('');
   }
   async function save(event: FormEvent, stop: Stop) {
@@ -64,13 +65,13 @@ export function StopConfirmations({ shipment, identity, writable, blocked, names
           const allowed = writable && !blocked && CAN_CONFIRM[shipment.status]?.[stop.stop_type];
           return [<tr key={stop.id}>
             <td><strong>{stop.sequence}. {stop.stop_type === 'PICKUP' ? 'Pickup' : 'Delivery'}</strong><small>{place(stop)}</small></td>
-            <td>{done ? <span className="confirmed">✓ {done.event === 'PICKED_UP' ? 'Picked up' : 'Delivered'} {done.local_time.replace('T', ' ')} <small>{done.timezone}</small></span> : <span className="muted">Not confirmed</span>}</td>
+            <td>{done ? <span className="confirmed">✓ {done.event === 'PICKED_UP' ? 'Picked up' : 'Delivered'} {done.local_time.replace('T', ' ')} <small>{zoneAbbr(done.timezone, new Date(done.occurred_at))}</small></span> : <span className="muted">Not confirmed</span>}</td>
             <td>{stop.stop_type === 'DELIVERY' ? (done?.pod_reference ?? <span className="muted">—</span>) : ''}</td>
             <td>{allowed && open !== stop.id && <button type="button" onClick={() => start(stop)}>{done ? 'Edit' : stop.stop_type === 'PICKUP' ? 'Confirm pickup' : 'Confirm delivery'}</button>}</td>
           </tr>,
           open === stop.id && <tr key={`${stop.id}-form`}><td colSpan={4}>
             <form className="form-grid" onSubmit={event => save(event, stop)}>
-              <label>{stop.stop_type === 'PICKUP' ? 'Picked up at' : 'Delivered at'} ({stop.appointment?.timezone ?? 'facility time'})<input type="datetime-local" required value={form.local_time} onChange={event => setForm({ ...form, local_time: event.target.value })} /></label>
+              <label>{stop.stop_type === 'PICKUP' ? 'Picked up at' : 'Delivered at'} ({stop.timezone ?? stop.appointment?.timezone ? zoneLabel(String(stop.timezone ?? stop.appointment?.timezone)) : 'facility time'})<input type="datetime-local" required value={form.local_time} onChange={event => setForm({ ...form, local_time: event.target.value })} /></label>
               {stop.stop_type === 'DELIVERY' && <label>POD reference (optional)<input maxLength={100} value={form.pod_reference} placeholder="e.g. POD number" onChange={event => setForm({ ...form, pod_reference: event.target.value })} /></label>}
               <label className="wide">Notes<input maxLength={2000} value={form.notes} placeholder="Who confirmed, OS&D, seal #" onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
               <div className="align-end row-actions"><button className="primary" disabled={busy}>Save confirmation</button><button type="button" onClick={() => setOpen(null)}>Cancel</button></div>

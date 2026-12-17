@@ -1,4 +1,5 @@
 // Resource directory API shapes (backend app/directories.py, app/crews.py; ADR 0018).
+import { displayZone, formatIn, fromZonedInput, toZonedInput } from '../app/timeZone';
 
 export type FeatureDefinition = {
   code: string; scope: 'VEHICLE' | 'DRIVER' | 'PARTY' | 'LOCATION'; label: string;
@@ -117,11 +118,10 @@ export function cargoSpace(l: string | null, w: string | null, h: string | null)
   if (l === null && w === null && h === null) return 'Unknown';
   return `${inches(l)} × ${inches(w)} × ${inches(h)} in`;
 }
+/** An instant as a date-time input value in the header clock's zone. */
 export function localInput(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return toZonedInput(iso, displayZone());
 }
-export const toIso = (local: string) => local ? new Date(local).toISOString() : null;
-export const when = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+export const toIso = (local: string) => local ? fromZonedInput(local, displayZone()) : null;
+/** Times not tied to a facility follow the header clock's zone (ADR 0021). */
+export const when = (iso: string | null | undefined) => iso ? formatIn(iso, displayZone()) : '—';

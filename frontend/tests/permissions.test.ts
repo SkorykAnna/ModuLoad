@@ -16,8 +16,13 @@ describe('role permissions mirror the server', () => {
 
 describe('user payloads', () => {
   it('normalizes the username and drops facility ids when all facilities are allowed', () => {
-    const draft = { username: ' Night.Dispatch ', roles: ['DISPATCHER'], all_facilities: true, facility_ids: ['x'], active: true };
+    const draft = { username: ' Night.Dispatch ', roles: ['DISPATCHER'], all_facilities: true, facility_ids: ['x'], active: true, password: '' };
     expect(userPayload(draft, false)).toEqual({ username: 'night.dispatch', roles: ['DISPATCHER'], all_facilities: true, facility_ids: [] });
     expect(userPayload({ ...draft, all_facilities: false }, true)).toEqual({ roles: ['DISPATCHER'], all_facilities: false, facility_ids: ['x'], active: true });
+  });
+  it('sends a first password only when the admin typed one', () => {
+    const draft = { username: 'new.user', roles: ['READ_ONLY'], all_facilities: true, facility_ids: [], active: true, password: 'a-long-first-password' };
+    expect(userPayload(draft, false)).toMatchObject({ password: 'a-long-first-password' });
+    expect(userPayload({ ...draft, password: 'x'.repeat(20) }, true)).not.toHaveProperty('password');
   });
 });

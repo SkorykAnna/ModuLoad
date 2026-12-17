@@ -16,6 +16,7 @@ dependencies = [
   "uvicorn>=0.34,<1",
   "argon2-cffi>=23,<26",
   "pypdf>=7.4,<8",
+  "tzfpy>=2.2,<3",
 ]
 
 [project.optional-dependencies]

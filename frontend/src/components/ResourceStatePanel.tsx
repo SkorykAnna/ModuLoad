@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import { STATUS_TONE, STATUS_VALUES, localInput, toIso, when, words, type Crew, type DriverState, type StatusValue, type VehicleState } from './directoryModel';
+import { useDisplayZone, zoneAbbr } from '../app/timeZone';
 
 type Option = { id: string; name: string; crew?: string; vehicle?: string | null; availability?: string; category?: string };
 
@@ -35,6 +36,7 @@ export function ResourceStatePanel({ kind, id, ownership, carrierId, category, i
   identity: Identity; writable: boolean; asOf: string | null;
 }) {
   const [state, setState] = useState<VehicleState | DriverState | null>(null);
+  const clock = useDisplayZone();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusForm, setStatusForm] = useState<{ axis: string; value: string; effective: string; available: string; reason: string } | null>(null);
@@ -120,8 +122,8 @@ export function ResourceStatePanel({ kind, id, ownership, carrierId, category, i
       {statusForm && <form className="inline-form" onSubmit={submitStatus}><div className="form-grid">
         <label>Status<select value={statusForm.axis} onChange={event => setStatusForm({ ...statusForm, axis: event.target.value, value: STATUS_VALUES[event.target.value][0] })}>{axes.map(a => <option key={a} value={a}>{words(a)}</option>)}</select></label>
         <label>Value<select value={statusForm.value} onChange={event => setStatusForm({ ...statusForm, value: event.target.value })}>{STATUS_VALUES[statusForm.axis].map(v => <option key={v} value={v}>{words(v)}</option>)}</select></label>
-        <label>Effective<input type="datetime-local" required value={statusForm.effective} onChange={event => setStatusForm({ ...statusForm, effective: event.target.value })} /></label>
-        <label>Available from (optional)<input type="datetime-local" value={statusForm.available} onChange={event => setStatusForm({ ...statusForm, available: event.target.value })} /></label>
+        <label>Effective ({zoneAbbr(clock)})<input type="datetime-local" required value={statusForm.effective} onChange={event => setStatusForm({ ...statusForm, effective: event.target.value })} /></label>
+        <label>Available from, {zoneAbbr(clock)} (optional)<input type="datetime-local" value={statusForm.available} onChange={event => setStatusForm({ ...statusForm, available: event.target.value })} /></label>
         <label className="wide">Reason<input maxLength={1000} value={statusForm.reason} placeholder="e.g. Brake repair at the shop" onChange={event => setStatusForm({ ...statusForm, reason: event.target.value })} /></label>
       </div><div className="row-actions"><button className="primary" disabled={busy}>Record status</button><button type="button" onClick={() => setStatusForm(null)}>Cancel</button></div>
         <p className="field-help">Source: manual. Resting does not prove an HOS reset; no legal clocks are computed.</p></form>}
@@ -149,7 +151,7 @@ export function ResourceStatePanel({ kind, id, ownership, carrierId, category, i
             {(kind === 'driver' && crewForm.mode === 'new' ? options : options).filter(o => o.id !== crewForm.primary && o.id !== (kind === 'driver' ? id : '')).map(o => <option key={o.id} value={o.id}>{o.name}{o.vehicle ? ` · on ${o.vehicle}` : ''}</option>)}</select></label>}
           {crewForm.mode === 'new' && <label>Starts<select value={crewForm.when} onChange={event => setCrewForm({ ...crewForm, when: event.target.value as 'NOW' })}><option value="NOW">Now (activate)</option><option value="PLANNED">Later (planned)</option></select></label>}
           <label>{crewForm.when === 'NOW' ? 'Effective' : 'Planned start'}<input type="datetime-local" required value={crewForm.start} onChange={event => setCrewForm({ ...crewForm, start: event.target.value })} /></label>
-          {crewForm.mode === 'new' && <label>Planned end (optional)<input type="datetime-local" value={crewForm.end} onChange={event => setCrewForm({ ...crewForm, end: event.target.value })} /></label>}
+          {crewForm.mode === 'new' && <label>Planned end, {zoneAbbr(clock)} (optional)<input type="datetime-local" value={crewForm.end} onChange={event => setCrewForm({ ...crewForm, end: event.target.value })} /></label>}
           <label className="wide">Reason{crewForm.mode === 'reassign' ? ' (required)' : ''}<input required={crewForm.mode === 'reassign'} maxLength={1000} value={crewForm.reason} placeholder="e.g. Home time, breakdown recovery" onChange={event => setCrewForm({ ...crewForm, reason: event.target.value })} /></label>
         </div>
         <p className="field-help">One driver cannot be on two trucks at the same time, and a truck has one crew at a time; the database refuses overlaps. A crew is not a load assignment.</p>

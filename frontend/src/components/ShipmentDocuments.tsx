@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { formatIn, useDisplayZone } from '../app/timeZone';
 import type { ShipmentDetail } from './shipmentModel';
 
 export type ShipmentDocument = { id: string; stop_id: string | null; kind: string; filename: string; content_type: string; size_bytes: number; notes: string | null; uploaded_at: string; active: boolean; removal_reason: string | null };
@@ -31,6 +32,7 @@ export function uploadDocument(identity: Identity, shipmentId: string, file: Fil
 
 export function ShipmentDocuments({ shipment, identity, writable, names }: { shipment: ShipmentDetail; identity: Identity; writable: boolean; names: Map<string, { name: string }> }) {
   const [documents, setDocuments] = useState<ShipmentDocument[] | null>(null);
+  const clock = useDisplayZone();
   const [kind, setKind] = useState('BOL');
   const [stopId, setStopId] = useState('');
   const [notes, setNotes] = useState('');
@@ -79,7 +81,7 @@ export function ShipmentDocuments({ shipment, identity, writable, names }: { shi
     {shown.length > 0 && <div className="table-scroll"><table><thead><tr><th>Document</th><th>Type</th><th>Stop</th><th>Uploaded</th>{writable && <th><span className="visually-hidden">Action</span></th>}</tr></thead>
       <tbody>{shown.map(d => { const stop = shipment.stops.find(s => s.id === d.stop_id); return <tr key={d.id} className={d.active ? '' : 'muted'}>
         <td>{writable && d.active ? <a href={`/api/v1/shipments/${shipment.id}/documents/${d.id}/file`} target="_blank" rel="noopener noreferrer">{d.filename}</a> : d.filename}{d.notes ? <><br /><span className="field-hint">{d.notes}</span></> : null}{!d.active && <><br /><span className="field-hint">Removed: {d.removal_reason}</span></>}</td>
-        <td>{kindLabels[d.kind] ?? d.kind}</td><td>{stop ? place(stop) : 'Whole shipment'}</td><td>{new Date(d.uploaded_at).toLocaleString()} · {Math.ceil(d.size_bytes / 1024)} KB</td>
+        <td>{kindLabels[d.kind] ?? d.kind}</td><td>{stop ? place(stop) : 'Whole shipment'}</td><td>{formatIn(d.uploaded_at, clock)} · {Math.ceil(d.size_bytes / 1024)} KB</td>
         {writable && <td>{d.active && <button onClick={() => void remove(d)}>Remove {d.filename}</button>}</td>}</tr>; })}</tbody></table></div>}
     {(documents ?? []).some(d => !d.active) && <label className="inline-check"><input type="checkbox" checked={showRemoved} onChange={e => setShowRemoved(e.target.checked)} /> Show removed documents</label>}
     {writable && <form className="record-form" onSubmit={submit} aria-label="Upload documents">

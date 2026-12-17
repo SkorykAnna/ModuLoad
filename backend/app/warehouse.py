@@ -35,6 +35,7 @@ from app.db.session import Database
 from app.db.shipment_models import CargoLine, Shipment
 from app.errors import ApiError
 from app.permissions import can_write, facility_allowed
+from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1/warehouse", tags=["Warehouse"])
 STORAGE = ("WAREHOUSE", "CROSS_DOCK")
@@ -344,6 +345,7 @@ def list_facilities(principal: CurrentUser, session: Database) -> dict[str, Any]
             "name": location.name,
             "city": location.city,
             "state": location.state,
+            "timezone": site_zone(location),
             "capabilities": [c for c in capabilities if c in STORAGE],
         }
         for location, capabilities in rows

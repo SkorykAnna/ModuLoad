@@ -23,7 +23,7 @@ export type ShipmentDetail = {
   references: { id: string; ref_type: string; raw_value: string; issuer_party_id: string | null }[];
   stops: {
     confirmations?: Confirmation[];
-    id: string; sequence: number; stop_type: 'PICKUP' | 'DELIVERY'; location_id: string | null; unresolved_location: string | null;
+    id: string; sequence: number; stop_type: 'PICKUP' | 'DELIVERY'; location_id: string | null; unresolved_location: string | null; timezone?: string | null;
     instructions: string | null; service_duration_min: number | null;
     appointment: null | { revision: number; revisions: number; kind: string; local_start: string | null; local_end: string | null; timezone: string | null; utc_start: string | null; utc_end: string | null; raw: string | null; reason: string | null };
   }[];

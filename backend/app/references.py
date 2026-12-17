@@ -25,6 +25,7 @@ from app.db.session import Database
 from app.errors import ApiError
 from app.geocoding import ZIP_PATTERN, complete_address, geocode_values, is_mappable
 from app.permissions import can_write
+from app.timezones import resolve
 
 router = APIRouter(prefix="/api/v1", tags=["Reference data"])
 PartyRole = Literal["BROKER", "CUSTOMER", "SHIPPER", "RECEIVER", "CARRIER", "OPERATING_ENTITY"]
@@ -206,10 +207,15 @@ class LocationOutput(ReferenceOutput, LocationFields):
     geocode_source: str | None = None
     coordinate_precision: str | None = None
     mappable: bool = False
+    timezone_source: str | None = None
 
     @model_validator(mode="after")
     def map_state(self) -> "LocationOutput":
         self.mappable = is_mappable(self)
+        # Sites saved before ADR 0021 may lack a stored zone; the map point still decides it.
+        self.timezone, self.timezone_source = resolve(
+            self.latitude, self.longitude, self.state, self.timezone
+        )
         return self
 
 
@@ -373,8 +379,12 @@ def locate(
         if current is not None and current.geocode_status in ("GEOCODED", "DEMO_POINT"):
             known = complete_address(current)
             if known is not None and known.key() == address.key():
-                return {}
-    return geocode_values(address)
+                zone = resolve(current.latitude, current.longitude, payload.state, payload.timezone)
+                return {"timezone": zone[0]}
+    values = geocode_values(address)
+    point = (values["latitude"], values["longitude"])
+    latitude, longitude = (p if isinstance(p, Decimal) else None for p in point)
+    return {**values, "timezone": resolve(latitude, longitude, payload.state, payload.timezone)[0]}
 
 
 def save(

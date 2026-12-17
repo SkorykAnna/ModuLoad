@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field, field_validator, model_validator
+from fastapi import APIRouter, Body
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from sqlalchemy import func, select, update
 
 from app.auth import PASSWORDS, AdminReader, AdminWriter, Principal
@@ -54,6 +54,9 @@ class ScopeInput(BaseModel):
 
 class UserCreate(ScopeInput):
     username: str = Field(min_length=3, max_length=100)
+    # Optional first password chosen by the admin; otherwise one is generated. Either way the
+    # user sets their own at first sign-in. No email is sent: the admin hands it over privately.
+    password: SecretStr | None = Field(default=None, min_length=12, max_length=1024)
 
     @field_validator("username")
     @classmethod
@@ -87,6 +90,10 @@ class CreatedUser(BaseModel):
 
 class PasswordReset(BaseModel):
     temporary_password: str
+
+
+class PasswordResetInput(BaseModel):
+    password: SecretStr | None = Field(default=None, min_length=12, max_length=1024)
 
 
 def temporary_password() -> str:
@@ -192,7 +199,7 @@ def create_user(payload: UserCreate, principal: AdminWriter, session: Database) 
     if session.scalar(select(User.id).where(User.username == payload.username)) is not None:
         raise ApiError(409, "USERNAME_TAKEN", "This username is already in use.")
     check_facilities(session, principal, payload.facility_ids)
-    password = temporary_password()
+    password = payload.password.get_secret_value() if payload.password else temporary_password()
     user = User(
         username=payload.username,
         password_hash=PASSWORDS.hash(password),
@@ -291,11 +298,17 @@ def update_user(
 
 
 @router.post("/{user_id}/reset-password", response_model=PasswordReset)
-def reset_password(user_id: UUID, principal: AdminWriter, session: Database) -> PasswordReset:
+def reset_password(
+    user_id: UUID,
+    principal: AdminWriter,
+    session: Database,
+    payload: Annotated[PasswordResetInput | None, Body()] = None,
+) -> PasswordReset:
     user, _ = member(session, principal, user_id)
     if user.id == principal.user_id:
         raise ApiError(409, "SELF_RESET", "Change your own password from your account instead.")
-    password = temporary_password()
+    chosen = payload.password if payload else None
+    password = chosen.get_secret_value() if chosen else temporary_password()
     user.password_hash = PASSWORDS.hash(password)
     user.password_change_required = True
     revoke_sessions(session, user.id)

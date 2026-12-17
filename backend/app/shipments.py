@@ -33,6 +33,7 @@ from app.documents import missing_for_pickup
 from app.errors import ApiError
 from app.permissions import can_write
 from app.scheduling import lock_schedule
+from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1/shipments", tags=["Shipments"])
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -101,8 +102,6 @@ class AppointmentInput(Strict):
             raise ValueError(f"{self.kind} appointment needs {names[self.kind]}")
         if start and end and end < start:
             raise ValueError("Appointment end is before start")
-        if (start or end) and not self.timezone:
-            raise ValueError("Timezone is required when the appointment has times")
         return self
 
 
@@ -386,14 +385,24 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
             .order_by(StopConfirmation.event)
         ):
             confirmed[item.stop_id].append(item)
+    site_ids = {stop.location_id for stop in stops if stop.location_id}
+    sites = (
+        {site.id: site for site in session.scalars(select(Location).where(Location.id.in_(site_ids)))}
+        if site_ids
+        else {}
+    )
     stop_out = []
     for stop in stops:
+        appointment = active_by.get(stop.id)
         stop_out.append(
             {
                 "id": str(stop.id),
                 "sequence": stop.sequence,
                 "stop_type": stop.stop_type,
                 "location_id": str(stop.location_id) if stop.location_id else None,
+                # The facility's zone (ADR 0021); a stop without a site falls back to its appointment.
+                "timezone": site_zone(sites.get(stop.location_id) if stop.location_id else None)
+                or (appointment.timezone if appointment else None),
                 "unresolved_location": stop.unresolved_location,
                 "instructions": stop.instructions,
                 "service_duration_min": stop.service_duration_min,
@@ -645,6 +654,15 @@ def revise_appointment(
     current = session.scalar(
         select(Appointment).where(Appointment.stop_id == stop.id, Appointment.active)
     )
+    # A facility's local times are in the facility's zone (ADR 0021); a typed zone counts only
+    # for a stop whose site has no zone yet.
+    site = session.get(Location, stop.location_id) if stop.location_id else None
+    zone = site_zone(site) or item.timezone
+    if (item.local_start or item.local_end) and not zone:
+        raise ApiError(
+            422, "TIMEZONE_REQUIRED", "Set the facility time zone for an appointment with times."
+        )
+    item = item.model_copy(update={"timezone": zone})
     fields = (item.kind, item.local_start, item.local_end, item.timezone, item.raw)
     if current is not None and fields == (
         current.kind,
@@ -794,6 +812,7 @@ def list_shipments(
                 ShipmentStop.unresolved_location,
                 Appointment.utc_start,
                 Appointment.utc_end,
+                Appointment.timezone,
             )
             .outerjoin(Location, Location.id == ShipmentStop.location_id)
             .outerjoin(
@@ -814,7 +833,8 @@ def list_shipments(
     items = []
     for shipment in shipments:
         stops = stops_by[shipment.id]
-        first_time = next((row[3] or row[4] for row in stops if row[3] or row[4]), None)
+        first = next((row for row in stops if row[3] or row[4]), None)
+        first_time = (first[3] or first[4]) if first else None
         items.append(
             {
                 "id": str(shipment.id),
@@ -830,6 +850,7 @@ def list_shipments(
                 "origin": (stops[0][1] or stops[0][2]) if stops else None,
                 "destination": (stops[-1][1] or stops[-1][2]) if stops else None,
                 "first_appointment_utc": first_time.isoformat() if first_time else None,
+                "first_appointment_timezone": first[5] if first else None,
                 "updated_at": shipment.updated_at.isoformat(),
             }
         )
@@ -1124,8 +1145,13 @@ def confirm_stop(
         missing = missing_for_pickup(session, stop.id)
         if missing:
             raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
-    timezone = payload.timezone or session.scalar(
-        select(Appointment.timezone).where(Appointment.stop_id == stop.id, Appointment.active)
+    site = session.get(Location, stop.location_id) if stop.location_id else None
+    timezone = (
+        site_zone(site)
+        or payload.timezone
+        or session.scalar(
+            select(Appointment.timezone).where(Appointment.stop_id == stop.id, Appointment.active)
+        )
     )
     if not timezone:
         raise ApiError(422, "TIMEZONE_REQUIRED", "Set the facility time zone for this stop.")

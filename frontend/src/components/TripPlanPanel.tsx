@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { formatIn, useDisplayZone } from '../app/timeZone';
 import { SearchSelect, useRecords } from './SearchSelect';
 
-type PlanStop = { id: string; position: number; location_id: string; location_name: string; city: string | null; state: string | null; locked: boolean };
+type PlanStop = { id: string; position: number; location_id: string; location_name: string; city: string | null; state: string | null; timezone: string | null; locked: boolean };
 type PlanAllocation = { id: string; shipment_id: string; shipment_ref: string | null; cargo_line_id: string; commodity: string | null; quantity_unit: string; unit_id: string | null; unit_label: string | null; source: string; pickup_stop: number; delivery_stop: number; quantity: string; weight_lb: string | null; spots: string | null };
 type Segment = { from_stop: number; to_stop: number; allocations: number; weight_lb: string; payload_lb: string | null; spots: string; spot_capacity: string | null; status: 'OK' | 'OVER' | 'UNKNOWN' };
 export type Plan = { trip_id: string; status: string; version: number; plan_state: string; plan_revision: number; cargo_unit: string | null; stops: PlanStop[]; allocations: PlanAllocation[]; segments: Segment[]; blockers: string[]; warnings: string[]; revisions: { revision: number; published_at: string }[] };
@@ -24,6 +25,7 @@ export function moveStop<T extends { pickup_stop: number; delivery_stop: number 
 
 export function TripPlanPanel({ tripId, identity, writable, onChanged }: { tripId: string; identity: Identity; writable: boolean; onChanged: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
+  const clock = useDisplayZone();
   const [stops, setStops] = useState<DraftStop[]>([]);
   const [allocations, setAllocations] = useState<DraftAllocation[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -93,7 +95,7 @@ export function TripPlanPanel({ tripId, identity, writable, onChanged }: { tripI
       <tbody>{plan.segments.map(s => <tr key={s.from_stop}><td>{plan.stops[s.from_stop]?.location_name} → {plan.stops[s.to_stop]?.location_name}</td><td>{s.allocations}</td><td>{s.weight_lb}{s.payload_lb ? ` / ${s.payload_lb}` : ' / unknown'}</td><td>{s.spots}{s.spot_capacity ? ` / ${s.spot_capacity}` : ''}</td><td><span className={`status-badge ${tone[s.status]}`}>{s.status === 'OK' ? 'Fits' : s.status === 'OVER' ? 'Over capacity' : 'Unknown'}</span></td></tr>)}</tbody></table></div>}
     {plan.blockers.length > 0 && <><h3>Must be resolved before publishing</h3><ul className="plain-list">{plan.blockers.map(b => <li key={b} className="error-text">{b}</li>)}</ul></>}
     {plan.warnings.length > 0 && <><h3>Notes</h3><ul className="plain-list">{plan.warnings.map(w => <li key={w}>{w}</li>)}</ul></>}
-    {plan.revisions.length > 0 && <p className="field-hint">Published revisions: {plan.revisions.map(r => `#${r.revision} (${new Date(r.published_at).toLocaleString()})`).join(', ')}</p>}
+    {plan.revisions.length > 0 && <p className="field-hint">Published revisions: {plan.revisions.map(r => `#${r.revision} (${formatIn(r.published_at, clock)})`).join(', ')}</p>}
   </section>;
 }
 

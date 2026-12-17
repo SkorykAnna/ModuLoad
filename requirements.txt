@@ -9,3 +9,4 @@ psycopg[binary]==3.3.10
 argon2-cffi==25.1.0
 tzdata==2026.6
 pypdf==7.4.0
+tzfpy==2.2.0

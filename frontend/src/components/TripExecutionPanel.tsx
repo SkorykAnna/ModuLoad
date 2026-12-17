@@ -3,6 +3,7 @@ import { actionHeaders, errorMessage, request, type Identity } from '../api/clie
 import type { Plan } from './TripPlanPanel';
 import { MAX_BYTES, uploadDocument } from './ShipmentDocuments';
 import type { ShipmentDetail } from './shipmentModel';
+import { formatIn, nowIn, useDisplayZone, zoneLabel } from '../app/timeZone';
 import { localNow, withOffset } from './WarehousePage';
 
 type Progress = { planned: string; loaded: string; to_load: string; on_board: string; delivered: string; short: string; damaged: string; refused: string; returned: string };
@@ -27,6 +28,10 @@ export function actionsFor(row: { source: string; progress: Progress }, dispatch
 
 export function TripExecutionPanel({ tripId, identity, writable, revision, onChanged }: { tripId: string; identity: Identity; writable: boolean; revision: number; onChanged: () => void }) {
   const [view, setView] = useState<Execution | null>(null);
+  const clock = useDisplayZone();
+  /** Loading and pickups happen at the pickup stop, everything else at the delivery stop. */
+  const eventZone = (a: { pickup_stop: number; delivery_stop: number } | undefined, kind: string) =>
+    (a && view?.stops[['LOAD', 'PICKUP'].includes(kind) ? a.pickup_stop : a.delivery_stop]?.timezone) || clock;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ allocation: '', kind: '', quantity: '', time: localNow(), notes: '', returnTo: '' });
@@ -50,7 +55,7 @@ export function TripExecutionPanel({ tripId, identity, writable, revision, onCha
   }
   async function record(event: FormEvent) {
     event.preventDefault();
-    const next = await send<Execution>(`/trips/${tripId}/execution/events`, { allocation_id: form.allocation, kind: form.kind, quantity: form.quantity, occurred_at: withOffset(form.time), notes: form.notes || null, return_to: form.kind === 'RETURN' ? form.returnTo : null });
+    const next = await send<Execution>(`/trips/${tripId}/execution/events`, { allocation_id: form.allocation, kind: form.kind, quantity: form.quantity, occurred_at: withOffset(form.time, eventZone(view?.allocations.find(a => a.id === form.allocation), form.kind)), notes: form.notes || null, return_to: form.kind === 'RETURN' ? form.returnTo : null });
     if (next) { setView(next); setForm({ ...form, kind: '', quantity: '', notes: '' }); onChanged(); }
   }
   async function savePod(event: FormEvent) {
@@ -79,25 +84,25 @@ export function TripExecutionPanel({ tripId, identity, writable, revision, onCha
   const shipments = [...new Map(view.allocations.map(a => [a.shipment_id, a.shipment_ref ?? 'Shipment'])).entries()];
   const stopName = (index: number) => view.stops[index]?.location_name ?? '—';
   return <section className="panel" aria-label="Loading and delivery">
-    <div className="panel-heading"><div><h2>Loading and delivery</h2><p className="field-hint">Only confirmed actuals count; nothing is recorded from tracking. On board now: {view.on_board}.{view.manifest ? ` Manifest frozen at dispatch ${new Date(view.manifest.dispatched_at).toLocaleString()} (plan revision ${view.manifest.plan_revision}).` : ' The manifest is frozen when the trip is dispatched.'}</p></div></div>
+    <div className="panel-heading"><div><h2>Loading and delivery</h2><p className="field-hint">Only confirmed actuals count; nothing is recorded from tracking. On board now: {view.on_board}.{view.manifest ? ` Manifest frozen at dispatch ${formatIn(view.manifest.dispatched_at, clock)} (plan revision ${view.manifest.plan_revision}).` : ' The manifest is frozen when the trip is dispatched.'}</p></div></div>
     {error && <p role="alert" className="error-banner">{error}</p>}
     <div className="table-scroll"><table><thead><tr><th>Freight</th><th>Route</th><th>Planned</th><th>On board</th><th>Delivered</th><th>Short / damaged</th><th>Refused / returned</th></tr></thead>
       <tbody>{view.allocations.map(a => <tr key={a.id}><td>{a.shipment_ref} · {a.commodity ?? 'Cargo'}{a.unit_label ? ` · ${a.unit_label}` : ''}</td><td>{stopName(a.pickup_stop)} → {stopName(a.delivery_stop)}</td><td>{a.progress.planned}</td><td><strong>{a.progress.on_board}</strong>{Number(a.progress.to_load) > 0 ? ` (${a.progress.to_load} to load)` : ''}</td><td>{a.progress.delivered}</td><td>{a.progress.short} / {a.progress.damaged}</td><td>{a.progress.refused} / {a.progress.returned}</td></tr>)}</tbody></table></div>
     {open && <form className="record-form" onSubmit={record} aria-label="Confirm freight">
       <h3>Confirm what happened</h3>
       <label>Freight<select required value={form.allocation} onChange={e => setForm({ ...form, allocation: e.target.value, kind: '' })}><option value="">Choose freight</option>{view.allocations.map(a => <option key={a.id} value={a.id}>{a.shipment_ref} · {a.commodity ?? 'Cargo'} ({stopName(a.pickup_stop)} → {stopName(a.delivery_stop)})</option>)}</select></label>
-      {row && <label>Event<select required value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value, quantity: e.target.value === 'LOAD' || e.target.value === 'PICKUP' ? row.progress.to_load : row.progress.on_board })}><option value="">{choices.length ? 'Choose' : dispatched ? 'Nothing to confirm' : 'Dispatch before delivery'}</option>{choices.map(k => <option key={k} value={k}>{labels[k]}</option>)}</select></label>}
+      {row && <label>Event<select required value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value, time: nowIn(eventZone(row, e.target.value)), quantity: e.target.value === 'LOAD' || e.target.value === 'PICKUP' ? row.progress.to_load : row.progress.on_board })}><option value="">{choices.length ? 'Choose' : dispatched ? 'Nothing to confirm' : 'Dispatch before delivery'}</option>{choices.map(k => <option key={k} value={k}>{labels[k]}</option>)}</select></label>}
       {form.kind && <><label>Quantity<input type="number" min="0.01" step="0.01" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></label>
-        <label>When (your time)<input type="datetime-local" required value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
+        <label>When ({zoneLabel(eventZone(row, form.kind))}, local time at the stop)<input type="datetime-local" required value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
         {form.kind === 'RETURN' && <label>Return to<select required value={form.returnTo} onChange={e => setForm({ ...form, returnTo: e.target.value })}><option value="">Choose a warehouse</option>{storage.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
         <label>Notes{['SHORT', 'DAMAGE', 'REFUSE', 'RETURN'].includes(form.kind) ? ' (required)' : ''}<textarea required={['SHORT', 'DAMAGE', 'REFUSE', 'RETURN'].includes(form.kind)} maxLength={2000} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></label>
         <button className="primary" disabled={busy}>Confirm {labels[form.kind].toLowerCase()}</button></>}
     </form>}
     <h3>History</h3>
-    {!view.events.length ? <p className="field-hint">Nothing confirmed yet.</p> : <ol className="plain-list">{view.events.map(e => { const a = view.allocations.find(x => x.id === e.allocation_id); return <li key={e.id}>{new Date(e.occurred_at).toLocaleString()} · {labels[e.kind]} {e.quantity} · {a?.shipment_ref}{e.notes ? ` · ${e.notes}` : ''}</li>; })}</ol>}
+    {!view.events.length ? <p className="field-hint">Nothing confirmed yet.</p> : <ol className="plain-list">{view.events.map(e => { const a = view.allocations.find(x => x.id === e.allocation_id); return <li key={e.id}>{formatIn(e.occurred_at, eventZone(a, e.kind))} · {labels[e.kind]} {e.quantity} · {a?.shipment_ref}{e.notes ? ` · ${e.notes}` : ''}</li>; })}</ol>}
     <h3>Proof of delivery</h3>
     <p className="field-hint">A POD is recorded separately from the delivery. The file is kept on the shipment (Documents); the shipment closes once every delivery has one.</p>
-    {view.pods.length > 0 && <ul className="plain-list">{view.pods.map(p => <li key={p.id}>{shipments.find(([id]) => id === p.shipment_id)?.[1]} · {p.document_id ? <a href={`/api/v1/shipments/${p.shipment_id}/documents/${p.document_id}/file`} target="_blank" rel="noopener noreferrer">{p.document_reference}</a> : p.document_reference} · {new Date(p.received_at).toLocaleString()}</li>)}</ul>}
+    {view.pods.length > 0 && <ul className="plain-list">{view.pods.map(p => <li key={p.id}>{shipments.find(([id]) => id === p.shipment_id)?.[1]} · {p.document_id ? <a href={`/api/v1/shipments/${p.shipment_id}/documents/${p.document_id}/file`} target="_blank" rel="noopener noreferrer">{p.document_reference}</a> : p.document_reference} · {formatIn(p.received_at, clock)}</li>)}</ul>}
     {writable && <form className="search-row" onSubmit={savePod} aria-label="Upload proof of delivery"><label>Shipment<select required value={pod.shipment} onChange={e => setPod({ shipment: e.target.value })}><option value="">Choose</option>{shipments.map(([id, ref]) => <option key={id} value={id}>{ref}</option>)}</select></label><label>POD file<input ref={podFile} type="file" required accept="application/pdf,image/jpeg,image/png,image/webp" /></label><button disabled={busy}>Upload POD</button></form>}
   </section>;
 }

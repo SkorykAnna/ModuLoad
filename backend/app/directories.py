@@ -34,6 +34,7 @@ from app.db.reference_models import AuditEvent, Driver, Location, Party, Vehicle
 from app.db.session import Database
 from app.errors import ApiError
 from app.permissions import can_write, is_admin
+from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1", tags=["Resource directories"])
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -1355,7 +1356,7 @@ def directory_sites(
                 "city": location.city,
                 "state": location.state,
                 "postal_code": location.postal_code,
-                "timezone": location.timezone,
+                "timezone": site_zone(location),
                 "active": location.active,
                 "mappable": location.geocode_status in ("GEOCODED", "DEMO_POINT")
                 and location.latitude is not None,

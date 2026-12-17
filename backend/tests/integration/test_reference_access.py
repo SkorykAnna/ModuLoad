@@ -431,6 +431,19 @@ def test_admin_creates_scoped_user_who_must_change_password(workspace):
         json={"username": "night.dispatch", "roles": ["READ_ONLY"]},
     )
     assert duplicate.status_code == 409
+    typed = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={"username": "day.dispatch", "roles": ["DISPATCHER"], "password": "First-password-2027"},
+    )
+    assert typed.status_code == 201 and typed.json()["temporary_password"] == "First-password-2027"
+    assert typed.json()["user"]["password_change_required"] is True
+    too_short = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={"username": "eve.dispatch", "roles": ["DISPATCHER"], "password": "short"},
+    )
+    assert too_short.status_code == 422
 
     client.cookies.clear()
     signed_in = client.post(
@@ -488,13 +501,25 @@ def test_admin_guards_against_lockout_and_revokes_deactivated_sessions(workspace
     assert viewer.get("/api/v1/references/summary").status_code == 401
     reset = client.post(f"/api/v1/admin/users/{viewer_id}/reset-password", headers=headers)
     assert reset.status_code == 200 and len(reset.json()["temporary_password"]) >= 16
+    # The admin may choose the password instead; it still has to be changed at first sign-in.
+    short = client.post(
+        f"/api/v1/admin/users/{viewer_id}/reset-password", headers=headers, json={"password": "short"}
+    )
+    assert short.status_code == 422
+    chosen = client.post(
+        f"/api/v1/admin/users/{viewer_id}/reset-password",
+        headers=headers,
+        json={"password": "Chosen-by-admin-2027"},
+    )
+    assert chosen.status_code == 200
+    assert chosen.json()["temporary_password"] == "Chosen-by-admin-2027"
     with session_factory() as session:
         actions = session.scalars(
             select(AuditEvent.action).where(
                 AuditEvent.entity_type == "user", AuditEvent.entity_id == demo_id("demo.viewer")
             )
         ).all()
-    assert sorted(actions) == ["RESET_PASSWORD", "UPDATE"]
+    assert sorted(actions) == ["RESET_PASSWORD", "RESET_PASSWORD", "UPDATE"]
 
 
 def shipment_payload(**overrides):
@@ -1171,3 +1196,45 @@ def test_saving_keeps_child_ids_and_status_needs_real_confirmations(workspace):
     assert closed["status"] == "CLOSED"
     listed = client.get("/api/v1/shipments", params={"q": created["internal_ref"]}).json()
     assert listed["items"][0]["pickups"] == 2 and listed["items"][0]["references"]
+
+
+def test_site_time_zone_follows_the_map(workspace):
+    """ADR 0021: a site's zone comes from its map point, and its local times use it."""
+    client, _ = workspace
+    headers = login(client)
+    el_paso = client.post(
+        "/api/v1/references/locations",
+        headers=headers,
+        json={
+            "name": "El Paso dock",
+            "kind": "FACILITY",
+            "address_line": "1 Main St",
+            "city": "El Paso",
+            "state": "TX",
+            "postal_code": "79901",
+            "timezone": "America/Chicago",  # a state-based guess, wrong for El Paso
+        },
+    )
+    assert el_paso.status_code == 201
+    assert (el_paso.json()["timezone"], el_paso.json()["timezone_source"]) == (
+        "America/Denver",
+        "MAP",
+    )
+    unmapped = client.post(
+        "/api/v1/references/locations",
+        headers=headers,
+        json={"name": "Somewhere in Texas", "kind": "CITY", "city": "Austin", "state": "TX"},
+    )
+    assert unmapped.json()["timezone"] is None  # split state, no point: unknown
+    payload = shipment_payload()
+    payload["stops"][2]["location_id"] = el_paso.json()["id"]
+    payload["stops"][2]["appointment"]["timezone"] = "America/Chicago"
+    created = send(client, "POST", "/api/v1/shipments", headers, payload)
+    assert created.status_code == 201
+    delivery = created.json()["stops"][2]
+    assert delivery["timezone"] == "America/Denver"
+    assert delivery["appointment"]["timezone"] == "America/Denver"
+    assert delivery["appointment"]["utc_end"].startswith("2027-02-02T17:00")
+    listed = client.get("/api/v1/shipments", params={"limit": 100}).json()["items"]
+    row = next(item for item in listed if item["id"] == created.json()["id"])
+    assert row["first_appointment_timezone"] == "America/Chicago"

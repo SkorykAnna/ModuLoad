@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type RecordData } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
+import { displayZone, formatIn, zoneLabel } from '../app/timeZone';
 import { TrackingPanel } from './TrackingPanel';
 import { RateconImport } from './RateconImport';
 import { FacilityPicker } from './FacilityPicker';
@@ -17,7 +18,7 @@ import {
 
 type ListItem = {
   id: string; internal_ref: string; status: string; service_type: string; booking_party: string | null; references: string[];
-  pickups: number; deliveries: number; origin: string | null; destination: string | null; first_appointment_utc: string | null;
+  pickups: number; deliveries: number; origin: string | null; destination: string | null; first_appointment_utc: string | null; first_appointment_timezone: string | null;
 };
 const statuses = ['DRAFT', 'BOOKED', 'ACTIVE', 'DELIVERED', 'CLOSED', 'CANCELLED'];
 const transitions: Record<string, string[]> = { DRAFT: ['BOOKED', 'CANCELLED'], BOOKED: ['ACTIVE', 'CANCELLED'], ACTIVE: ['DELIVERED'], DELIVERED: ['CLOSED'] };
@@ -26,7 +27,8 @@ const refTypes: Record<string, string> = { BROKER_LOAD: 'Broker load #', CUSTOME
 const kinds: Record<string, string> = { UNKNOWN: 'Not set', EXACT: 'Exact time', WINDOW: 'Window', BY: 'By (deadline)', FCFS: 'FCFS hours' };
 const units = ['PALLET', 'PIECE', 'CARTON', 'CRATE', 'OTHER'];
 const title = (value: string) => value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ');
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }) : '—');
+/** A facility appointment in the facility's own zone. */
+const when = (iso: string | null, zone: string | null) => formatIn(iso, zone ?? displayZone());
 
 export function ShipmentsPage({ route, identity }: { route: Route; identity: Identity }) {
   return route.id ? <ShipmentEditor id={route.id} identity={identity} /> : <ShipmentList route={route} identity={identity} />;
@@ -62,7 +64,7 @@ function ShipmentList({ route, identity }: { route: Route; identity: Identity })
         <td><button className="link-button" onClick={() => navigate('shipments', { id: item.id })}>{item.internal_ref}</button><br /><small>{services[item.service_type]}</small></td>
         <td>{item.references.join(', ') || '—'}</td><td>{item.booking_party ?? 'Not set'}</td>
         <td>{item.origin ?? '?'} → {item.destination ?? '?'}<br /><small>{item.pickups} PU · {item.deliveries} DEL</small></td>
-        <td>{when(item.first_appointment_utc)}</td><td><span className={`status-pill status-${item.status.toLowerCase()}`}>{title(item.status)}</span></td>
+        <td>{when(item.first_appointment_utc, item.first_appointment_timezone)}</td><td><span className={`status-pill status-${item.status.toLowerCase()}`}>{title(item.status)}</span></td>
       </tr>)}</tbody>
     </table></div>}
     {page && page.total > 25 && <div className="pager"><button disabled={route.offset === 0} onClick={() => navigate('shipments', { q: route.q, status: route.status, offset: String(Math.max(0, route.offset - 25)) })}>Previous</button><span>{route.offset + 1}–{Math.min(route.offset + 25, page.total)} of {page.total}</span><button disabled={route.offset + 25 >= page.total} onClick={() => navigate('shipments', { q: route.q, status: route.status, offset: String(route.offset + 25) })}>Next</button></div>}
@@ -121,7 +123,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
 
   function pickFacility(position: number, location: RecordData) {
     const appointment = draft.stops[position].appointment;
-    setStop(position, { location_id: location.id, unresolved_location: '', appointment: { ...appointment, timezone: appointment.timezone || location.timezone || '' } });
+    setStop(position, { location_id: location.id, unresolved_location: '', appointment: { ...appointment, timezone: location.timezone || appointment.timezone || '' } });
   }
 
   async function submit(event: FormEvent) {
@@ -224,7 +226,9 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
             <label>Appointment<select value={stop.appointment.kind} onChange={event => setAppointment(position, { kind: event.target.value })}>{Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             {['EXACT', 'WINDOW', 'FCFS'].includes(stop.appointment.kind) && <label>{stop.appointment.kind === 'EXACT' ? 'Time' : 'From'}<input type="datetime-local" required value={stop.appointment.local_start} onChange={event => setAppointment(position, { local_start: event.target.value })} /></label>}
             {['WINDOW', 'FCFS', 'BY'].includes(stop.appointment.kind) && <label>{stop.appointment.kind === 'BY' ? 'By' : 'To'}<input type="datetime-local" required value={stop.appointment.local_end} onChange={event => setAppointment(position, { local_end: event.target.value })} /></label>}
-            {stop.appointment.kind !== 'UNKNOWN' && <label>Facility time zone<input required list="shipment-zones" value={stop.appointment.timezone} onChange={event => setAppointment(position, { timezone: event.target.value })} /></label>}
+            {stop.appointment.kind !== 'UNKNOWN' && (known.get(stop.location_id)?.timezone
+              ? <p className="zone-note">Facility time zone<br /><strong>{zoneLabel(String(known.get(stop.location_id)?.timezone))}</strong>{known.get(stop.location_id)?.timezone_source === 'MAP' ? ' · from the map' : ''}</p>
+              : <label>Facility time zone<input required list="shipment-zones" value={stop.appointment.timezone} onChange={event => setAppointment(position, { timezone: event.target.value })} /></label>)}
             <label>As written<input maxLength={200} value={stop.appointment.raw} placeholder="e.g. by 1pm, 12-15" onChange={event => setAppointment(position, { raw: event.target.value })} /></label>
             {stop.id && <label>Reason for change<input maxLength={300} value={stop.appointment.reason} placeholder="Only if you change it" onChange={event => setAppointment(position, { reason: event.target.value })} /></label>}
           </div>

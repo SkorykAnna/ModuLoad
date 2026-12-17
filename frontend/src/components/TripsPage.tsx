@@ -4,10 +4,12 @@ import { navigate, type Route } from '../app/navigation';
 import { TripExecutionPanel } from './TripExecutionPanel';
 import { TripPlanPanel } from './TripPlanPanel';
 import { canWrite } from '../app/permissions';
+import { displayZone, formatIn } from '../app/timeZone';
 import { COMMITMENT, number, REASONS, share, TRIP_NEXT, TRIP_STATUS, type Trip } from './tripModel';
 
 type ListItem = Pick<Trip, 'id' | 'trip_number' | 'status' | 'vehicle' | 'driver' | 'load'> & { confirmed: number; tentative: number; references: string[] };
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : 'No time');
+/** A stop's appointment in the facility's own zone. */
+const when = (iso: string | null, zone: string | null) => (iso ? formatIn(iso, zone ?? displayZone()) : 'No time');
 
 export function useFleet() {
   const [drivers, setDrivers] = useState<RecordData[]>([]);
@@ -153,7 +155,7 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
       <TripMiles trip={trip} writable={writable && trip.status !== 'CANCELLED'} busy={busy} onSave={miles => act(`/trips/${trip.id}`, 'PATCH', { version: trip.version, miles })} />
       {trip.status !== 'PLANNED' && open && writable && <DriverChangeForm trip={trip} identity={identity} onDone={setTrip} />}
       {trip.driver_changes.length > 0 && <><h3>Driver and truck changes</h3><table className="history-table"><thead><tr><th>When</th><th>Reason</th><th>From</th><th>To</th><th>Where</th><th>Notes</th></tr></thead>
-        <tbody>{trip.driver_changes.map(change => <tr key={change.occurred_at + change.reason}><td>{new Date(change.occurred_at).toLocaleString()}</td><td>{REASONS[change.reason]}</td><td>{change.from_driver ?? '—'}</td><td>{change.to_driver ?? '—'}</td><td>{change.location_text ?? ''}</td><td>{change.notes ?? ''}</td></tr>)}</tbody></table></>}
+        <tbody>{trip.driver_changes.map(change => <tr key={change.occurred_at + change.reason}><td>{formatIn(change.occurred_at, displayZone())}</td><td>{REASONS[change.reason]}</td><td>{change.from_driver ?? '—'}</td><td>{change.to_driver ?? '—'}</td><td>{change.location_text ?? ''}</td><td>{change.notes ?? ''}</td></tr>)}</tbody></table></>}
     </div></section>
 
     <section className="panel"><div className="panel-heading"><h2>Load on the truck</h2></div><div className="record-form"><LoadBars trip={trip} />
@@ -182,7 +184,7 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
     <section className="panel"><div className="panel-heading"><h2>Shipment stops in time order</h2></div>
       <ol className="trip-stops">{trip.stops.map((stop, index) => <li key={index} className={stop.commitment === 'TENTATIVE' ? 'tentative-row' : ''}>
         <span className={`stop-badge ${stop.stop_type === 'PICKUP' ? 'pu' : 'del'}`}>{stop.stop_type === 'PICKUP' ? 'PU' : 'DEL'}</span>
-        <span><strong>{stop.place ?? 'Unknown place'}</strong>{stop.city ? ` · ${stop.city}` : ''}<br /><small>{stop.shipment_ref} · {when(stop.appointment_utc)}{stop.commitment === 'TENTATIVE' ? ' · planned' : ''}</small></span>
+        <span><strong>{stop.place ?? 'Unknown place'}</strong>{stop.city ? ` · ${stop.city}` : ''}<br /><small>{stop.shipment_ref} · {when(stop.appointment_utc, stop.timezone)}{stop.commitment === 'TENTATIVE' ? ' · planned' : ''}</small></span>
       </li>)}</ol>
     </section>
   </>;

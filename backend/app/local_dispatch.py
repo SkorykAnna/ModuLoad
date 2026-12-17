@@ -19,6 +19,7 @@ from app.db.session import Database
 from app.db.shipment_models import CargoLine, Shipment
 from app.errors import ApiError
 from app.scheduling import check_resources, lock_schedule
+from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1/local-tasks", tags=["Local dispatch"])
 
@@ -129,6 +130,9 @@ def detail(session: Session, task: LocalTask) -> dict[str, Any]:
         }
         for leg in legs
     ]
+    # Planned and actual times read in the zone of the first pickup site (ADR 0021).
+    origin = session.get(Location, legs[0].origin_id) if legs else None
+    result["timezone"] = site_zone(origin)
     result["events"] = [
         {
             "id": str(e.id),

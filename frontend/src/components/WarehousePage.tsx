@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
+import { displayZone, formatIn, fromZonedInput, nowIn, useDisplayZone, zoneLabel } from '../app/timeZone';
 
-type Facility = { id: string; name: string; city: string | null; state: string | null; capabilities: string[] };
+type Facility = { id: string; name: string; city: string | null; state: string | null; timezone: string | null; capabilities: string[] };
 type Expected = { leg_id: string; task_id: string; task_title: string; task_state: string; shipment_id: string; shipment_ref: string; cargo_line_id: string; commodity: string | null; quantity_unit: string; expected: string; picked: string; received: string; ready_to_receive: string; not_picked_up: string };
 type Balance = { on_hand: string; hold: string; reserved: string; available: string };
 type Unit = Balance & { id: string; label: string; facility_name: string | null; shipment_id: string; shipment_ref: string | null; quantity_unit: string; bin: string | null; version: number; created_at: string };
@@ -11,16 +12,15 @@ type Movement = { id: string; kind: string; quantity: string | null; bin: string
 type Reservation = { id: string; quantity: string; purpose: string; state: string; created_at: string; release_reason: string | null };
 type UnitDetail = Unit & { receipt: { quantity: string; damaged_quantity: string; received_at: string; notes: string | null }; movements: Movement[]; reservations: Reservation[] };
 
-/** A local date-time input value for "now" in the browser's time zone. */
-export function localNow(): string {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+/** A date-time input value for "now" as the clock reads in a zone (default: the header clock's). */
+export function localNow(zone: string = displayZone()): string {
+  return nowIn(zone);
 }
-/** Local date-time input → ISO with an offset, as the API requires. */
-export function withOffset(value: string): string {
-  return new Date(value).toISOString();
+/** Date-time input read in a zone → ISO instant, as the API requires. */
+export function withOffset(value: string, zone: string = displayZone()): string {
+  return fromZonedInput(value, zone) ?? new Date(value).toISOString();
 }
-const when = (value: string) => new Date(value).toLocaleString();
+const when = (value: string, zone: string) => formatIn(value, zone);
 const kindLabels: Record<string, string> = { RECEIVE: 'Received', ADJUST_IN: 'Adjusted up', ADJUST_OUT: 'Adjusted down', HOLD: 'Put on hold', RELEASE_HOLD: 'Hold released', MOVE: 'Moved', LOAD: 'Loaded on a trip' };
 
 function useCommand(identity: Identity) {
@@ -38,6 +38,8 @@ export function WarehousePage({ identity, route }: { identity: Identity; route: 
   const [facilities, setFacilities] = useState<Facility[] | null>(null);
   const [error, setError] = useState('');
   const facility = route.params.facility ?? facilities?.[0]?.id ?? '';
+  const clockZone = useDisplayZone();
+  const zone = facilities?.find(f => f.id === facility)?.timezone ?? clockZone;
   const tab = route.params.tab === 'stock' ? 'stock' : 'inbound';
   const go = (params: Record<string, string>) => navigate('warehouse', { facility, tab, ...params });
   useEffect(() => {
@@ -53,16 +55,16 @@ export function WarehousePage({ identity, route }: { identity: Identity; route: 
     {error && <p role="alert" className="error-banner">{error}</p>}
     <div className="search-row"><label>Warehouse or cross-dock<select value={facility} onChange={e => navigate('warehouse', { facility: e.target.value, tab })}>{facilities?.map(f => <option key={f.id} value={f.id}>{f.name}{f.city ? ` · ${f.city}, ${f.state}` : ''}</option>)}</select></label></div>
     <div className="tabs" role="tablist"><button role="tab" aria-selected={tab === 'inbound'} className={tab === 'inbound' ? 'tab active' : 'tab'} onClick={() => go({ tab: 'inbound', unit: '' })}>Expected inbound</button><button role="tab" aria-selected={tab === 'stock'} className={tab === 'stock' ? 'tab active' : 'tab'} onClick={() => go({ tab: 'stock' })}>On hand</button></div>
-    {facility && tab === 'inbound' && <Inbound key={facility} facility={facility} identity={identity} writer={writer} onReceived={unit => go({ tab: 'stock', unit })} />}
-    {facility && tab === 'stock' && <Stock key={facility} facility={facility} identity={identity} writer={writer} unitId={route.params.unit ?? ''} onOpen={unit => go({ tab: 'stock', unit })} />}
+    {facility && tab === 'inbound' && <Inbound key={facility} facility={facility} zone={zone} identity={identity} writer={writer} onReceived={unit => go({ tab: 'stock', unit })} />}
+    {facility && tab === 'stock' && <Stock key={facility} facility={facility} zone={zone} identity={identity} writer={writer} unitId={route.params.unit ?? ''} onOpen={unit => go({ tab: 'stock', unit })} />}
   </>;
 }
 
-function Inbound({ facility, identity, writer, onReceived }: { facility: string; identity: Identity; writer: boolean; onReceived: (unit: string) => void }) {
+function Inbound({ facility, zone, identity, writer, onReceived }: { facility: string; zone: string; identity: Identity; writer: boolean; onReceived: (unit: string) => void }) {
   const [items, setItems] = useState<Expected[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Expected | null>(null);
-  const [form, setForm] = useState({ quantity: '', damaged: '0', bin: '', time: localNow(), notes: '' });
+  const [form, setForm] = useState({ quantity: '', damaged: '0', bin: '', time: localNow(zone), notes: '' });
   const [busy, setBusy] = useState(false);
   const send = useCommand(identity);
   useEffect(() => {
@@ -73,14 +75,14 @@ function Inbound({ facility, identity, writer, onReceived }: { facility: string;
   }, [facility]);
   function start(item: Expected) {
     setOpen(item); setError('');
-    setForm({ quantity: item.ready_to_receive, damaged: '0', bin: '', time: localNow(), notes: '' });
+    setForm({ quantity: item.ready_to_receive, damaged: '0', bin: '', time: localNow(zone), notes: '' });
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!open) return;
     setBusy(true); setError('');
     try {
-      const unit = await send<Unit>('/warehouse/receipts', { facility_id: facility, shipment_id: open.shipment_id, cargo_line_id: open.cargo_line_id, leg_id: open.leg_id, quantity: form.quantity, damaged_quantity: form.damaged || '0', bin: form.bin || null, received_at: withOffset(form.time), notes: form.notes || null });
+      const unit = await send<Unit>('/warehouse/receipts', { facility_id: facility, shipment_id: open.shipment_id, cargo_line_id: open.cargo_line_id, leg_id: open.leg_id, quantity: form.quantity, damaged_quantity: form.damaged || '0', bin: form.bin || null, received_at: withOffset(form.time, zone), notes: form.notes || null });
       onReceived(unit.id);
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
@@ -97,13 +99,13 @@ function Inbound({ facility, identity, writer, onReceived }: { facility: string;
       <label>Received quantity ({open.quantity_unit})<input type="number" min="0.01" step="0.01" max={open.ready_to_receive} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></label>
       <label>Of which damaged<input type="number" min="0" step="0.01" value={form.damaged} onChange={e => setForm({ ...form, damaged: e.target.value })} /><span className="field-hint">Damaged freight is put on hold at once.</span></label>
       <label>Bin<input value={form.bin} maxLength={40} placeholder="e.g. 1-A" onChange={e => setForm({ ...form, bin: e.target.value })} /></label>
-      <label>Received at (your time)<input type="datetime-local" required value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
+      <label>Received at ({zoneLabel(zone)}, facility time)<input type="datetime-local" required value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
       <label>Notes<textarea value={form.notes} maxLength={2000} onChange={e => setForm({ ...form, notes: e.target.value })} /></label>
       <div className="form-actions"><button className="primary" disabled={busy}>Confirm receipt</button><button type="button" onClick={() => setOpen(null)}>Cancel</button></div></form>}
   </section>;
 }
 
-function Stock({ facility, identity, writer, unitId, onOpen }: { facility: string; identity: Identity; writer: boolean; unitId: string; onOpen: (unit: string) => void }) {
+function Stock({ facility, zone, identity, writer, unitId, onOpen }: { facility: string; zone: string; identity: Identity; writer: boolean; unitId: string; onOpen: (unit: string) => void }) {
   const [page, setPage] = useState<{ items: Unit[]; totals: Balance } | null>(null);
   const [detail, setDetail] = useState<UnitDetail | null>(null);
   const [error, setError] = useState('');
@@ -130,11 +132,11 @@ function Stock({ facility, identity, writer, unitId, onOpen }: { facility: strin
       {!!page?.items.length && <div className="table-scroll"><table><thead><tr><th>Unit</th><th>Shipment</th><th>Bin</th><th>On hand</th><th>On hold</th><th>Reserved</th><th>Available</th></tr></thead>
         <tbody>{page.items.map(unit => <tr key={unit.id} className={unit.id === unitId ? 'row-selected' : ''}><td><button className="link-button" onClick={() => onOpen(unit.id)}>{unit.label}</button></td><td>{unit.shipment_ref}</td><td>{unit.bin ?? '—'}</td><td>{unit.on_hand} {unit.quantity_unit}</td><td>{unit.hold}</td><td>{unit.reserved}</td><td><strong>{unit.available}</strong></td></tr>)}</tbody></table></div>}
     </section>
-    {shown && <UnitPanel unit={shown} identity={identity} writer={writer} onChanged={next => { setDetail(next); setRevision(r => r + 1); }} />}
+    {shown && <UnitPanel unit={shown} zone={zone} identity={identity} writer={writer} onChanged={next => { setDetail(next); setRevision(r => r + 1); }} />}
   </>;
 }
 
-function UnitPanel({ unit, identity, writer, onChanged }: { unit: UnitDetail; identity: Identity; writer: boolean; onChanged: (unit: UnitDetail) => void }) {
+function UnitPanel({ unit, zone, identity, writer, onChanged }: { unit: UnitDetail; zone: string; identity: Identity; writer: boolean; onChanged: (unit: UnitDetail) => void }) {
   const [kind, setKind] = useState('MOVE');
   const [quantity, setQuantity] = useState('');
   const [bin, setBin] = useState('');
@@ -155,7 +157,7 @@ function UnitPanel({ unit, identity, writer, onChanged }: { unit: UnitDetail; id
   return <section className="panel" aria-label={`Handling unit ${unit.label}`}>
     <div className="panel-heading"><div><p className="eyebrow">Handling unit</p><h2>{unit.label} · {unit.shipment_ref}</h2></div></div>
     <p>Bin {unit.bin ?? 'not set'} · on hand {unit.on_hand} {unit.quantity_unit} · on hold {unit.hold} · reserved {unit.reserved} · <strong>available {unit.available}</strong></p>
-    <p className="field-hint">Received {unit.receipt.quantity} on {when(unit.receipt.received_at)}{Number(unit.receipt.damaged_quantity) > 0 ? `, ${unit.receipt.damaged_quantity} damaged` : ''}.{unit.receipt.notes ? ` ${unit.receipt.notes}` : ''}</p>
+    <p className="field-hint">Received {unit.receipt.quantity} on {when(unit.receipt.received_at, zone)}{Number(unit.receipt.damaged_quantity) > 0 ? `, ${unit.receipt.damaged_quantity} damaged` : ''}.{unit.receipt.notes ? ` ${unit.receipt.notes}` : ''}</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
     {writer && <div className="two-column">
       <form className="record-form" aria-label="Record a stock change" onSubmit={e => { e.preventDefault(); void run(`/warehouse/units/${unit.id}/movements`, kind === 'MOVE' ? { version: unit.version, kind, bin } : { version: unit.version, kind, quantity, reason }); }}>
@@ -175,6 +177,6 @@ function UnitPanel({ unit, identity, writer, onChanged }: { unit: UnitDetail; id
       {writer && r.state === 'ACTIVE' && <> <button disabled={busy || !releaseReason} onClick={() => void run(`/warehouse/reservations/${r.id}/release`, { reason: releaseReason })}>Release {r.quantity}</button></>}</li>)}</ul>}
     {writer && !!active.length && <label>Release reason<input value={releaseReason} maxLength={2000} onChange={e => setReleaseReason(e.target.value)} /></label>}
     <h3>History</h3>
-    <ol className="plain-list">{unit.movements.map(m => <li key={m.id}>{when(m.occurred_at)} · {kindLabels[m.kind] ?? m.kind}{m.quantity ? ` ${m.quantity}` : ''}{m.bin ? ` → ${m.bin}` : ''}{m.reason ? ` · ${m.reason}` : ''}</li>)}</ol>
+    <ol className="plain-list">{unit.movements.map(m => <li key={m.id}>{when(m.occurred_at, zone)} · {kindLabels[m.kind] ?? m.kind}{m.quantity ? ` ${m.quantity}` : ''}{m.bin ? ` → ${m.bin}` : ''}{m.reason ? ` · ${m.reason}` : ''}</li>)}</ol>
   </section>;
 }

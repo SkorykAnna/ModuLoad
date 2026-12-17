@@ -8,7 +8,7 @@ export type Trip = {
   id: string; trip_number: string; status: string; version: number; notes: string | null; miles: string | null;
   vehicle: { id: string; name: string; category: string } | null; driver: { id: string; name: string } | null;
   shipments: TripShipmentRow[];
-  stops: { shipment_ref: string; commitment: string; stop_type: string; place: string | null; city: string | null; appointment_utc: string | null; appointment_kind: string }[];
+  stops: { shipment_ref: string; commitment: string; stop_type: string; place: string | null; city: string | null; appointment_utc: string | null; timezone: string | null; appointment_kind: string }[];
   load: {
     confirmed: Load; with_tentative: Load; capacity: { floor_spots: string | null; payload_lb: string | null };
     over_capacity_confirmed: string[]; over_capacity_with_tentative: string[]; shipments_with_unknown_quantities: number;

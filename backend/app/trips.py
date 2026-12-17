@@ -29,6 +29,7 @@ from app.db.trip_models import (
 from app.errors import ApiError
 from app.scheduling import check_resources, lock_schedule
 from app.shipments import locked, writer_for_shipments
+from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1", tags=["Trips"])
 Commitment = Literal["CONFIRMED", "TENTATIVE"]
@@ -262,6 +263,8 @@ def trip_detail(session: Session, trip: Trip) -> dict[str, Any]:
                     if location and location.city
                     else None,
                     "appointment_utc": when.isoformat() if when else None,
+                    "timezone": site_zone(location)
+                    or (appointment.timezone if appointment else None),
                     "appointment_kind": appointment.kind if appointment else "UNKNOWN",
                 }
             )
