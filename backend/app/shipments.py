@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
+from app.db.document_models import ShipmentDocument
 from app.db.inventory_models import WarehouseReceipt
 from app.db.operation_models import TransportLeg
 from app.db.reference_models import AuditEvent, Location, Party
@@ -28,6 +29,7 @@ from app.db.shipment_models import (
     ShipmentStop,
     StopConfirmation,
 )
+from app.documents import missing_for_pickup
 from app.errors import ApiError
 from app.permissions import can_write
 from app.scheduling import lock_schedule
@@ -271,12 +273,21 @@ def evidence_missing(session: Session, shipment: Shipment, target: str) -> str |
             listed = ", ".join(str(seq) for seq in open_stops)
             return f"Confirm the actual delivery of stop(s) {listed} first."
     if target == "CLOSED":
-        no_pod = [
-            seq for seq in deliveries if not (delivered.get(seq) and delivered[seq].pod_reference)
-        ]
+        with_pod = set(
+            session.scalars(
+                select(ShipmentStop.sequence)
+                .join(ShipmentDocument, ShipmentDocument.stop_id == ShipmentStop.id)
+                .where(
+                    ShipmentStop.shipment_id == shipment.id,
+                    ShipmentDocument.kind == "POD",
+                    ShipmentDocument.active,
+                )
+            )
+        )
+        no_pod = [seq for seq in deliveries if seq not in with_pod]
         if no_pod:
             listed = ", ".join(str(seq) for seq in no_pod)
-            return f"Add the POD reference for delivery stop(s) {listed} before closing."
+            return f"Upload the POD for delivery stop(s) {listed} before closing."
     return None
 
 
@@ -1109,6 +1120,10 @@ def confirm_stop(
             "INVALID_TRANSITION",
             f"A {shipment.status.lower()} shipment cannot take this confirmation.",
         )
+    if payload.event == "PICKED_UP":
+        missing = missing_for_pickup(session, stop.id)
+        if missing:
+            raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
     timezone = payload.timezone or session.scalar(
         select(Appointment.timezone).where(Appointment.stop_id == stop.id, Appointment.active)
     )

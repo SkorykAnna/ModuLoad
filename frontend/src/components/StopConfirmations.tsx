@@ -49,9 +49,9 @@ export function StopConfirmations({ shipment, identity, writable, blocked, names
   }
 
   const place = (stop: Stop) => (stop.location_id ? names.get(stop.location_id)?.name : null) ?? stop.unresolved_location ?? `Stop ${stop.sequence}`;
-  const next = shipment.status === 'BOOKED' ? 'Confirm a pickup to mark the shipment active.'
+  const next = shipment.status === 'BOOKED' ? 'Upload the BOL and a cargo photo, then confirm a pickup to mark the shipment active.'
     : shipment.status === 'ACTIVE' ? 'Confirm every delivery to mark it delivered.'
-    : 'Add the POD reference on every delivery to close it.';
+    : 'Upload the POD of every delivery (Documents below) to close it.';
   return <section className="panel" aria-labelledby="confirm-title">
     <div className="panel-heading"><div><p className="eyebrow">What actually happened</p><h2 id="confirm-title">Stop confirmations</h2></div></div>
     <div className="record-form">
@@ -71,7 +71,7 @@ export function StopConfirmations({ shipment, identity, writable, blocked, names
           open === stop.id && <tr key={`${stop.id}-form`}><td colSpan={4}>
             <form className="form-grid" onSubmit={event => save(event, stop)}>
               <label>{stop.stop_type === 'PICKUP' ? 'Picked up at' : 'Delivered at'} ({stop.appointment?.timezone ?? 'facility time'})<input type="datetime-local" required value={form.local_time} onChange={event => setForm({ ...form, local_time: event.target.value })} /></label>
-              {stop.stop_type === 'DELIVERY' && <label>POD / signed BOL reference<input maxLength={100} value={form.pod_reference} placeholder="Needed to close" onChange={event => setForm({ ...form, pod_reference: event.target.value })} /></label>}
+              {stop.stop_type === 'DELIVERY' && <label>POD reference (optional)<input maxLength={100} value={form.pod_reference} placeholder="e.g. POD number" onChange={event => setForm({ ...form, pod_reference: event.target.value })} /></label>}
               <label className="wide">Notes<input maxLength={2000} value={form.notes} placeholder="Who confirmed, OS&D, seal #" onChange={event => setForm({ ...form, notes: event.target.value })} /></label>
               <div className="align-end row-actions"><button className="primary" disabled={busy}>Save confirmation</button><button type="button" onClick={() => setOpen(null)}>Cancel</button></div>
             </form></td></tr>];

@@ -106,9 +106,15 @@ test('local pickup, receiving, load plan, loading, delivery and POD', async ({ p
   await execution.getByRole('button', { name: /Confirm delivered/ }).click();
   await expect(execution).toContainText('On board now: 0.00');
   await execution.getByLabel(/^Shipment/).selectOption(shipment.id);
-  await execution.getByLabel('POD reference').fill('POD-E2E-1');
-  await execution.getByRole('button', { name: 'Record POD' }).click();
-  await expect(execution).toContainText('POD-E2E-1');
+  await execution.getByLabel('POD file').setInputFiles({ name: 'POD-E2E-1.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% e2e POD\n') });
+  await execution.getByRole('button', { name: 'Upload POD' }).click();
+  await expect(execution).toContainText('POD-E2E-1.pdf');
+
+  // The shipment shows its paperwork: the POD is on file for the delivery stop.
+  await page.goto(`/#/shipments?id=${shipment.id}`);
+  const documents = page.getByRole('region', { name: 'Documents' });
+  await expect(documents).toContainText('POD-E2E-1.pdf');
+  await expect(documents.getByRole('list', { name: 'Paperwork by stop' })).toContainText('✓ POD');
   await page.screenshot({ path: path.join(shots, 'r6-delivery.png'), fullPage: true });
 
   // The phone layout keeps the warehouse screen usable.

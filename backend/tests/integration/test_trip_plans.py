@@ -3,6 +3,7 @@
 
 from datetime import date
 
+from test_documents import papers_at
 from test_local_dispatch import post
 from test_reference_access import login, workspace  # noqa: F401
 from test_warehouse import picked_leg, receipt
@@ -90,7 +91,10 @@ def test_three_shipments_segments_publish_dispatch_and_conservation(workspace):
     assert [a["quantity"] for a in revision["allocations"]] == [
         a["quantity"] for a in published.json()["allocations"]
     ]
-    # Freight of the first stop (F02: S01 and S04-B) is confirmed on board before dispatch.
+    # Freight of the first stop (F02: S01 and S04-B) is confirmed on board before dispatch,
+    # once the shippers' BOLs and cargo photos are on file.
+    papers_at(client, headers, "S01", "F02")
+    papers_at(client, headers, "S04", "F02")
     version = published.json()["version"]
     for row in published.json()["allocations"]:
         if row["pickup_stop"] == 0:

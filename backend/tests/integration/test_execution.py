@@ -3,6 +3,7 @@
 
 from datetime import UTC, datetime
 
+from test_documents import papers_at
 from test_local_dispatch import post
 from test_reference_access import login, workspace  # noqa: F401
 from test_trip_plans import direct, put_plan, trip
@@ -63,6 +64,9 @@ def test_load_dispatch_deliver_refuse_return_complete_and_pod(workspace):
     on_board = {x["id"]: x["progress"]["loaded"] for x in manifest["allocations"]}
     assert on_board == {a: "6.00", b: "0.00"}
     # En route and at the consignee: 5 delivered, 1 refused stays on board.
+    unpapered = event(client, headers, t["id"], b, "PICKUP", "2")
+    assert unpapered.status_code == 409 and unpapered.json()["code"] == "DOCUMENTS_REQUIRED"
+    papers_at(client, headers, "S03", "F03")
     assert event(client, headers, t["id"], b, "PICKUP", "2").status_code == 201
     delivered = event(client, headers, t["id"], a, "DELIVER", "5")
     assert delivered.json()["status"] == "IN_PROGRESS"

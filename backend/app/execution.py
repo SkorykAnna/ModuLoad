@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
 from app.crews import IdempotencyKey, Strict
+from app.db.document_models import ShipmentDocument
 from app.db.execution_models import ShipmentPod, TripFreightEvent, TripManifest
 from app.db.inventory_models import (
     HU_NUMBERS,
@@ -33,8 +34,9 @@ from app.db.inventory_models import (
 )
 from app.db.plan_models import TripAllocation, TripStop
 from app.db.session import Database
-from app.db.shipment_models import CargoLine, Shipment
+from app.db.shipment_models import CargoLine, Shipment, ShipmentStop
 from app.db.trip_models import Trip
+from app.documents import missing_for_pickup
 from app.errors import ApiError
 from app.shipments import writer_for_shipments
 from app.trip_plans import plan_view, release_reservation, trip_for
@@ -141,7 +143,26 @@ def execution_view(session: Session, trip: Trip) -> dict[str, Any]:
         }
         if manifest
         else None,
-        "pods": [pod_out(p) for p in pods],
+        "pods": [pod_out(p) for p in pods]
+        + [
+            {
+                "id": str(d.id),
+                "shipment_id": str(d.shipment_id),
+                "received_at": d.uploaded_at.astimezone(UTC).isoformat(),
+                "document_reference": d.filename,
+                "notes": d.notes,
+                "document_id": str(d.id),
+            }
+            for d in session.scalars(
+                select(ShipmentDocument)
+                .where(
+                    ShipmentDocument.shipment_id.in_(shipments or {None}),
+                    ShipmentDocument.kind == "POD",
+                    ShipmentDocument.active,
+                )
+                .order_by(ShipmentDocument.uploaded_at)
+            )
+        ],
         "on_board": qty(sum((p["on_board"] for p in done.values()), Decimal(0))),
     }
 
@@ -287,6 +308,18 @@ def record_freight_event(
             )
         if kind == "LOAD":
             load_unit(session, principal, allocation, amount, occurred)
+        else:
+            # The shipper's own pickup needs its BOL and cargo photo on file first.
+            for shipper_stop in session.scalars(
+                select(ShipmentStop.id).where(
+                    ShipmentStop.shipment_id == allocation.shipment_id,
+                    ShipmentStop.stop_type == "PICKUP",
+                    ShipmentStop.location_id == location,
+                )
+            ):
+                missing = missing_for_pickup(session, shipper_stop)
+                if missing:
+                    raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
     else:
         if trip.status == "PLANNED":
             raise ApiError(409, "NOT_DISPATCHED", "Dispatch the trip before recording delivery.")

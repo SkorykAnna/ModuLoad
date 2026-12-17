@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
 import { navigate } from '../app/navigation';
+import { uploadDocument } from './ShipmentDocuments';
 import { addressComplete, chargesFrom, locationPayload, reviewFrom, sameAddress, shipmentDraftFrom, type ParsedRatecon, type Review, type ReviewStop } from './rateconModel';
 import { shipmentPayload, type ShipmentDetail } from './shipmentModel';
 
@@ -10,7 +11,7 @@ const ISSUE: Record<string, string> = {
   NO_PICKUP_FOUND: 'No pickup found', NO_DELIVERY_FOUND: 'No delivery found', RATE_NOT_FOUND: 'No rate found', HAZMAT_MENTIONED: 'Mentions hazmat — check the load',
 };
 const label = (code: string) => ISSUE[code] ?? code.replaceAll('_', ' ').toLowerCase();
-type Item = { file: string; review: Review; commitment: 'CONFIRMED' | 'TENTATIVE' };
+type Item = { file: string; pdf: File; review: Review; commitment: 'CONFIRMED' | 'TENTATIVE' };
 
 /** One or more rate confirmations → one shipment each; two or more go on one trip. */
 export function RateconImport({ identity }: { identity: Identity }) {
@@ -29,7 +30,7 @@ export function RateconImport({ identity }: { identity: Identity }) {
         const result = await request<{ draft: ParsedRatecon }>('/ratecons/parse', {
           method: 'POST', headers: { ...actionHeaders(identity), 'Content-Type': 'application/pdf' }, body: file, signal: AbortSignal.timeout(30000),
         });
-        added.push({ file: file.name, review: reviewFrom(result.draft), commitment: 'CONFIRMED' });
+        added.push({ file: file.name, pdf: file, review: reviewFrom(result.draft), commitment: 'CONFIRMED' });
       } catch (problem) { setError(`${file.name}: ${errorMessage(problem)}`); }
     }
     setItems(current => [...current, ...added]);
@@ -75,6 +76,8 @@ export function RateconImport({ identity }: { identity: Identity }) {
         for (const charge of chargesFrom(item.review)) {
           await request(`/shipments/${shipment.id}/charges`, { method: 'POST', headers: actionHeaders(identity), body: JSON.stringify({ ...charge, source: 'RATECON' }) });
         }
+        // The rate confirmation itself is kept on the new shipment.
+        await uploadDocument(identity, shipment.id, item.pdf, 'RATE_CON', null, crypto.randomUUID());
         const miles = Number(item.review.miles.replace(/,/g, ''));
         if (item.review.miles.trim() && Number.isFinite(miles) && miles >= 0) {
           await request(`/shipments/${shipment.id}/miles`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ miles: miles.toFixed(1), source: 'RATECON' }) });

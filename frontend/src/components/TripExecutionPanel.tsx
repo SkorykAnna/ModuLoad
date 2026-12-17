@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import type { Plan } from './TripPlanPanel';
+import { MAX_BYTES, uploadDocument } from './ShipmentDocuments';
+import type { ShipmentDetail } from './shipmentModel';
 import { localNow, withOffset } from './WarehousePage';
 
 type Progress = { planned: string; loaded: string; to_load: string; on_board: string; delivered: string; short: string; damaged: string; refused: string; returned: string };
@@ -8,7 +10,7 @@ type Execution = Omit<Plan, 'allocations'> & {
   allocations: (Plan['allocations'][number] & { progress: Progress })[];
   events: { id: string; allocation_id: string; kind: string; quantity: string; occurred_at: string; notes: string | null }[];
   manifest: { plan_revision: number; created_at: string; dispatched_at: string } | null;
-  pods: { id: string; shipment_id: string; received_at: string; document_reference: string; notes: string | null }[];
+  pods: { id: string; shipment_id: string; received_at: string; document_reference: string; notes: string | null; document_id?: string }[];
   on_board: string;
 };
 type Facility = { id: string; name: string };
@@ -28,7 +30,8 @@ export function TripExecutionPanel({ tripId, identity, writable, revision, onCha
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ allocation: '', kind: '', quantity: '', time: localNow(), notes: '', returnTo: '' });
-  const [pod, setPod] = useState({ shipment: '', reference: '', time: localNow() });
+  const [pod, setPod] = useState({ shipment: '' });
+  const podFile = useRef<HTMLInputElement>(null);
   const [storage, setStorage] = useState<Facility[]>([]);
   const last = useRef({ fingerprint: '', key: crypto.randomUUID() });
   useEffect(() => {
@@ -52,10 +55,21 @@ export function TripExecutionPanel({ tripId, identity, writable, revision, onCha
   }
   async function savePod(event: FormEvent) {
     event.preventDefault();
-    if (await send(`/shipments/${pod.shipment}/pods`, { received_at: withOffset(pod.time), document_reference: pod.reference })) {
-      setPod({ ...pod, reference: '' });
+    const file = podFile.current?.files?.[0];
+    if (!view || !file) { setError('Choose the POD file.'); return; }
+    if (file.size > MAX_BYTES) { setError(`${file.name} is larger than 4 MB.`); return; }
+    setBusy(true); setError('');
+    try {
+      // The POD belongs to the shipment's delivery stop where this trip delivers it.
+      const detail = await request<ShipmentDetail>(`/shipments/${pod.shipment}`);
+      const sites = new Set(view.allocations.filter(a => a.shipment_id === pod.shipment).map(a => view.stops[a.delivery_stop]?.location_id));
+      const deliveries = detail.stops.filter(stop => stop.stop_type === 'DELIVERY');
+      const stop = deliveries.find(item => item.location_id && sites.has(item.location_id)) ?? (deliveries.length === 1 ? deliveries[0] : null);
+      await uploadDocument(identity, pod.shipment, file, 'POD', stop?.id ?? null, crypto.randomUUID());
+      if (podFile.current) podFile.current.value = '';
       setView(await request<Execution>(`/trips/${tripId}/execution`));
-    }
+    } catch (problem) { setError(errorMessage(problem)); }
+    finally { setBusy(false); }
   }
   if (!view || view.plan_state !== 'PUBLISHED') return null;
   const dispatched = view.status === 'DISPATCHED' || view.status === 'IN_PROGRESS';
@@ -82,8 +96,8 @@ export function TripExecutionPanel({ tripId, identity, writable, revision, onCha
     <h3>History</h3>
     {!view.events.length ? <p className="field-hint">Nothing confirmed yet.</p> : <ol className="plain-list">{view.events.map(e => { const a = view.allocations.find(x => x.id === e.allocation_id); return <li key={e.id}>{new Date(e.occurred_at).toLocaleString()} · {labels[e.kind]} {e.quantity} · {a?.shipment_ref}{e.notes ? ` · ${e.notes}` : ''}</li>; })}</ol>}
     <h3>Proof of delivery</h3>
-    <p className="field-hint">A POD is recorded separately from the delivery. Store the document itself in your document system; enter its reference here.</p>
-    {view.pods.length > 0 && <ul className="plain-list">{view.pods.map(p => <li key={p.id}>{shipments.find(([id]) => id === p.shipment_id)?.[1]} · {p.document_reference} · {new Date(p.received_at).toLocaleString()}</li>)}</ul>}
-    {writable && <form className="search-row" onSubmit={savePod} aria-label="Record proof of delivery"><label>Shipment<select required value={pod.shipment} onChange={e => setPod({ ...pod, shipment: e.target.value })}><option value="">Choose</option>{shipments.map(([id, ref]) => <option key={id} value={id}>{ref}</option>)}</select></label><label>POD reference<input required maxLength={200} value={pod.reference} onChange={e => setPod({ ...pod, reference: e.target.value })} /></label><label>Received<input type="datetime-local" required value={pod.time} onChange={e => setPod({ ...pod, time: e.target.value })} /></label><button disabled={busy}>Record POD</button></form>}
+    <p className="field-hint">A POD is recorded separately from the delivery. The file is kept on the shipment (Documents); the shipment closes once every delivery has one.</p>
+    {view.pods.length > 0 && <ul className="plain-list">{view.pods.map(p => <li key={p.id}>{shipments.find(([id]) => id === p.shipment_id)?.[1]} · {p.document_id ? <a href={`/api/v1/shipments/${p.shipment_id}/documents/${p.document_id}/file`} target="_blank" rel="noopener noreferrer">{p.document_reference}</a> : p.document_reference} · {new Date(p.received_at).toLocaleString()}</li>)}</ul>}
+    {writable && <form className="search-row" onSubmit={savePod} aria-label="Upload proof of delivery"><label>Shipment<select required value={pod.shipment} onChange={e => setPod({ shipment: e.target.value })}><option value="">Choose</option>{shipments.map(([id, ref]) => <option key={id} value={id}>{ref}</option>)}</select></label><label>POD file<input ref={podFile} type="file" required accept="application/pdf,image/jpeg,image/png,image/webp" /></label><button disabled={busy}>Upload POD</button></form>}
   </section>;
 }

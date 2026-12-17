@@ -8,6 +8,7 @@ import { FacilityPicker } from './FacilityPicker';
 import { DispatchPanel } from './DispatchPanel';
 import { rememberRecord, SearchSelect, useRecords } from './SearchSelect';
 import { StopConfirmations } from './StopConfirmations';
+import { ShipmentDocuments } from './ShipmentDocuments';
 import { ShipmentFitPanel } from './ShipmentFitPanel';
 import {
   blankCargo, blankShipment, blankStop, draftFrom, evidenceMissing, moveStop, removeStop, shipmentPayload,
@@ -174,6 +175,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
     {saved && <p role="status" className="success-banner">{saved}</p>}
     {dirty && detail && <p role="status" className="notice unsaved-notice">You have unsaved changes. Save them before changing the status or leaving this page.</p>}
     {detail && ['BOOKED', 'ACTIVE', 'DELIVERED'].includes(detail.status) && <StopConfirmations shipment={detail} identity={identity} writable={writer} blocked={dirty} names={known} onChanged={adopt} />}
+    {detail && <ShipmentDocuments shipment={detail} identity={identity} writable={writer} names={known} />}
     {detail && detail.readiness.length > 0 && <div className="notice"><strong>Not ready to book yet</strong><ul>{detail.readiness.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
     {detail && detail.possible_duplicates.length > 0 && <div className="notice warning-notice"><strong>Possible duplicate — please review</strong><p>The same reference exists on: {detail.possible_duplicates.map(dupe => <button key={dupe.shipment_id + dupe.raw_value} className="link-button" onClick={() => navigate('shipments', { id: dupe.shipment_id })}>{dupe.internal_ref} ({refTypes[dupe.ref_type]} {dupe.raw_value})</button>)}</p></div>}
     {detail && <ShipmentFitPanel key={`fit:${detail.id}`} shipment={detail} identity={identity} writable={writer} />}

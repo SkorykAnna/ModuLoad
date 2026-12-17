@@ -1142,6 +1142,12 @@ def test_saving_keeps_child_ids_and_status_needs_real_confirmations(workspace):
         )
 
     assert confirm(booked, 0, "DELIVERED").status_code == 422  # a pickup stop
+    from test_documents import PDF, pickup_papers, upload
+
+    assert confirm(booked, 0, "PICKED_UP").json()["code"] == "DOCUMENTS_REQUIRED"
+    pickup_papers(client, headers, created["id"], booked["stops"][0]["id"])
+    pickup_papers(client, headers, created["id"], booked["stops"][1]["id"])
+    booked = client.get(f"/api/v1/shipments/{created['id']}").json()
     picked = confirm(booked, 0, "PICKED_UP")
     assert picked.status_code == 200, picked.text
     active = status(picked.json(), "ACTIVE").json()
@@ -1158,6 +1164,9 @@ def test_saving_keeps_child_ids_and_status_needs_real_confirmations(workspace):
     assert no_pod.status_code == 409 and "POD" in no_pod.json()["message"]
     with_pod = confirm(delivered, 2, "DELIVERED", pod_reference="POD 8812").json()
     assert len(with_pod["stops"][2]["confirmations"]) == 1  # replaced, history kept
+    assert status(with_pod, "CLOSED").json()["code"] == "CONFIRMATION_REQUIRED"  # no POD file
+    pod = upload(client, headers, created["id"], "POD", PDF, with_pod["stops"][2]["id"])
+    assert pod.status_code == 201, pod.text
     closed = status(with_pod, "CLOSED").json()
     assert closed["status"] == "CLOSED"
     listed = client.get("/api/v1/shipments", params={"q": created["internal_ref"]}).json()

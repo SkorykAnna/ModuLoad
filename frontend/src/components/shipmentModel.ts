@@ -119,6 +119,6 @@ export function evidenceMissing(detail: ShipmentDetail, target: string): string 
   const deliveries = detail.stops.filter(stop => stop.stop_type === 'DELIVERY');
   if (target === 'ACTIVE' && !detail.stops.some(stop => done(stop, 'PICKED_UP'))) return 'Confirm a pickup first';
   if (target === 'DELIVERED' && deliveries.some(stop => !done(stop, 'DELIVERED'))) return 'Confirm every delivery first';
-  if (target === 'CLOSED' && deliveries.some(stop => !done(stop, 'DELIVERED')?.pod_reference)) return 'Add the POD on every delivery first';
+  if (target === 'CLOSED' && deliveries.some(stop => !done(stop, 'DELIVERED'))) return 'Confirm every delivery first';
   return null;
 }
