@@ -3,13 +3,15 @@ from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.approvals import router as approvals_router
+from app.auth import area_reader
 from app.auth import router as auth_router
 from app.config import Settings
 from app.crews import router as crews_router
@@ -44,6 +46,7 @@ class ErrorResponse(BaseModel):
     field_errors: dict[str, list[str]] = Field(default_factory=dict)
     issues: list[str] = Field(default_factory=list)
     correlation_id: str
+    change_request_id: str | None = None
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -69,23 +72,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = config
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts())
+    freight = [Depends(area_reader("shipments"))]
     application.include_router(auth_router)
     application.include_router(reference_router)
     application.include_router(users_router)
-    application.include_router(shipments_router)
-    application.include_router(tracking_router)
-    application.include_router(road_router)
-    application.include_router(ratecon_router)
-    application.include_router(trips_router)
-    application.include_router(dashboard_router)
+    for freight_router in (
+        shipments_router,
+        tracking_router,
+        road_router,
+        ratecon_router,
+        trips_router,
+        scenarios_router,
+        local_dispatch_router,
+        trip_plans_router,
+        execution_router,
+        documents_router,
+    ):
+        application.include_router(freight_router, dependencies=freight)
+    application.include_router(dashboard_router, dependencies=[Depends(area_reader("money"))])
+    application.include_router(warehouse_router, dependencies=[Depends(area_reader("warehouse"))])
     application.include_router(directories_router)
     application.include_router(crews_router)
-    application.include_router(scenarios_router)
-    application.include_router(local_dispatch_router)
-    application.include_router(warehouse_router)
-    application.include_router(trip_plans_router)
-    application.include_router(execution_router)
-    application.include_router(documents_router)
+    application.include_router(approvals_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:
@@ -95,7 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 code=error.code,
                 message=error.message,
                 correlation_id=request.state.correlation_id,
-            ).model_dump(),
+                change_request_id=getattr(error, "change_request_id", None) or None,
+            ).model_dump(exclude_none=True),
         )
 
     @application.exception_handler(RequestValidationError)

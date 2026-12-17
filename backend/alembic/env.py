@@ -3,6 +3,7 @@ from sqlalchemy import create_engine, pool
 
 from app.config import Settings
 from app.db import (  # noqa: F401 — register metadata
+    approval_models,
     directory_models,
     document_models,
     execution_models,

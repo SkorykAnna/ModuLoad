@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 
 from app.auth import PASSWORDS, AdminReader, AdminWriter, Principal
 from app.db.reference_models import (
@@ -22,11 +22,11 @@ from app.db.reference_models import (
 )
 from app.db.session import Database
 from app.errors import ApiError
-from app.permissions import Role
+from app.permissions import Role, is_admin, is_owner
 
 router = APIRouter(prefix="/api/v1/admin/users", tags=["User administration"])
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{2,99}$")
-Roles = Annotated[list[Role], Field(min_length=1, max_length=3)]
+Roles = Annotated[list[Role], Field(min_length=1, max_length=8)]
 
 
 class ScopeInput(BaseModel):
@@ -96,6 +96,23 @@ class PasswordResetInput(BaseModel):
     password: SecretStr | None = Field(default=None, min_length=12, max_length=1024)
 
 
+def need_owner(principal: Principal) -> None:
+    if not is_owner(principal.roles):
+        raise ApiError(
+            403, "OWNER_REQUIRED", "Only the account owner adds users and changes roles."
+        )
+
+
+def guard_target(principal: Principal, user: User, membership: Membership) -> None:
+    """Admins reset passwords and switch accounts on or off, but not for the owner or admins."""
+    if user.id == principal.user_id:
+        return
+    if not is_owner(principal.roles) and is_admin(membership.roles):
+        raise ApiError(
+            403, "OWNER_REQUIRED", "Only the account owner manages the owner and admin accounts."
+        )
+
+
 def temporary_password() -> str:
     return secrets.token_urlsafe(12)
 
@@ -130,6 +147,17 @@ def member(session: Database, principal: Principal, user_id: UUID) -> tuple[User
     if row is None:
         raise ApiError(404, "NOT_FOUND", "This user is not available in your organization.")
     return row[0], row[1]
+
+
+def current_facilities(session: Database, user_id: UUID, membership: Membership) -> list[UUID]:
+    return list(
+        session.scalars(
+            select(MembershipFacility.location_id).where(
+                MembershipFacility.user_id == user_id,
+                MembershipFacility.organization_id == membership.organization_id,
+            )
+        )
+    )
 
 
 def check_facilities(session: Database, principal: Principal, facility_ids: list[UUID]) -> None:
@@ -196,6 +224,9 @@ def list_users(principal: AdminReader, session: Database) -> list[UserOutput]:
 
 @router.post("", status_code=201, response_model=CreatedUser)
 def create_user(payload: UserCreate, principal: AdminWriter, session: Database) -> CreatedUser:
+    need_owner(principal)
+    if "OWNER" in payload.roles:
+        raise ApiError(422, "OWNER_TRANSFER", "Ownership moves only with Transfer ownership.")
     if session.scalar(select(User.id).where(User.username == payload.username)) is not None:
         raise ApiError(409, "USERNAME_TAKEN", "This username is already in use.")
     check_facilities(session, principal, payload.facility_ids)
@@ -243,7 +274,7 @@ def lock_admin_changes(session: Database, principal: Principal) -> None:
             Membership.organization_id == principal.organization_id,
             Membership.user_id == principal.user_id,
             User.active.is_(True),
-            Membership.roles.contains(["ADMIN"]),
+            or_(Membership.roles.contains(["ADMIN"]), Membership.roles.contains(["OWNER"])),
         )
     )
     if not still_admin:
@@ -261,7 +292,7 @@ def active_admins(session: Database, organization_id: UUID) -> int:
             .where(
                 Membership.organization_id == organization_id,
                 User.active.is_(True),
-                Membership.roles.contains(["ADMIN"]),
+                or_(Membership.roles.contains(["ADMIN"]), Membership.roles.contains(["OWNER"])),
             )
         )
         or 0
@@ -274,13 +305,25 @@ def update_user(
 ) -> UserOutput:
     lock_admin_changes(session, principal)
     user, membership = member(session, principal, user_id)
-    if user.id == principal.user_id and ("ADMIN" not in payload.roles or not payload.active):
+    guard_target(principal, user, membership)
+    access_changed = (
+        sorted(payload.roles) != sorted(membership.roles)
+        or payload.all_facilities != membership.all_facilities
+        or sorted(payload.facility_ids) != sorted(current_facilities(session, user.id, membership))
+    )
+    if access_changed:
+        need_owner(principal)
+    if ("OWNER" in payload.roles) != ("OWNER" in membership.roles):
+        raise ApiError(422, "OWNER_TRANSFER", "Ownership moves only with Transfer ownership.")
+    if user.id == principal.user_id and (not is_admin(payload.roles) or not payload.active):
         raise ApiError(
             409, "SELF_LOCKOUT", "You cannot remove your own admin role or deactivate yourself."
         )
+    if "OWNER" in membership.roles and not payload.active:
+        raise ApiError(409, "OWNER_ACTIVE", "The account owner stays active.")
     check_facilities(session, principal, payload.facility_ids)
-    was_active_admin = user.active and "ADMIN" in membership.roles
-    stays_active_admin = payload.active and "ADMIN" in payload.roles
+    was_active_admin = user.active and is_admin(membership.roles)
+    stays_active_admin = payload.active and is_admin(payload.roles)
     if was_active_admin and not stays_active_admin:
         if active_admins(session, principal.organization_id) <= 1:
             raise ApiError(409, "LAST_ADMIN", "The organization needs at least one active admin.")
@@ -304,9 +347,10 @@ def reset_password(
     session: Database,
     payload: Annotated[PasswordResetInput | None, Body()] = None,
 ) -> PasswordReset:
-    user, _ = member(session, principal, user_id)
+    user, target = member(session, principal, user_id)
     if user.id == principal.user_id:
         raise ApiError(409, "SELF_RESET", "Change your own password from your account instead.")
+    guard_target(principal, user, target)
     chosen = payload.password if payload else None
     password = chosen.get_secret_value() if chosen else temporary_password()
     user.password_hash = PASSWORDS.hash(password)
@@ -315,3 +359,24 @@ def reset_password(
     audit(session, principal, user.id, "RESET_PASSWORD")
     session.commit()
     return PasswordReset(temporary_password=password)
+
+
+@router.post("/{user_id}/transfer-ownership", response_model=UserOutput)
+def transfer_ownership(user_id: UUID, principal: AdminWriter, session: Database) -> UserOutput:
+    """The owner hands the account to another active user and stays on as an admin."""
+    need_owner(principal)
+    lock_admin_changes(session, principal)
+    user, membership = member(session, principal, user_id)
+    if user.id == principal.user_id:
+        raise ApiError(409, "ALREADY_OWNER", "You already own this account.")
+    if not user.active:
+        raise ApiError(409, "USER_INACTIVE", "Activate the account before handing it over.")
+    _, mine = member(session, principal, principal.user_id)
+    mine.roles = [*(role for role in mine.roles if role not in ("OWNER", "ADMIN")), "ADMIN"]
+    session.flush()  # one owner at a time: the old owner's role goes first
+    membership.roles = [*(role for role in membership.roles if role != "ADMIN"), "OWNER"]
+    audit(session, principal, user.id, "TRANSFER_OWNERSHIP")
+    session.flush()
+    result = output(session, user, membership)
+    session.commit()
+    return result

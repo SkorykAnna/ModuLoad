@@ -4,7 +4,7 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from app.config import Settings
 
-SCHEMA_REVISION = "0019_documents"
+SCHEMA_REVISION = "0020_roles"
 
 
 def build_engine(settings: Settings) -> Engine | None:

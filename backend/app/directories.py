@@ -17,6 +17,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import commands
+from app.approvals import gate
 from app.auth import CurrentUser, Principal, Writer
 from app.db.directory_models import (
     CHANNELS,
@@ -33,7 +34,7 @@ from app.db.directory_models import (
 from app.db.reference_models import AuditEvent, Driver, Location, Party, Vehicle
 from app.db.session import Database
 from app.errors import ApiError
-from app.permissions import can_write, is_admin
+from app.permissions import STORAGE_SITES, can_write, is_admin, is_storage
 from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1", tags=["Resource directories"])
@@ -209,10 +210,26 @@ def get_site_profile(
 
 @router.put("/locations/{location_id}/site-profile")
 def put_site_profile(
-    location_id: UUID, payload: SiteProfileInput, principal: Writer, session: Database
+    location_id: UUID,
+    payload: SiteProfileInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
 ) -> dict[str, Any]:
     require_write(principal, "location")
     location = owned(session, principal, "location", location_id)
+    current = session.scalar(select(SiteProfile).where(SiteProfile.location_id == location.id))
+    if is_storage(current) or set(payload.capabilities or []) & set(STORAGE_SITES):
+        gate(
+            session,
+            principal,
+            request,
+            payload,
+            area="warehouse-sites",
+            entity_type="location",
+            entity_id=location.id,
+            summary=f"Change warehouse site {location.name}",
+        )
     if location.kind != "FACILITY":
         raise ApiError(
             422, "FACILITY_REQUIRED", "Only a facility location with a full address can be a site."
@@ -580,7 +597,18 @@ def create_contact(
 ) -> dict[str, Any]:
     kind, owner_id = parse_owner(payload.owner)
     require_write(principal, kind)
-    owned(session, principal, kind, owner_id)
+    record = owned(session, principal, kind, owner_id)
+    if kind == "driver":  # a driver's phone and address are personal: admin approval (ADR 0022)
+        gate(
+            session,
+            principal,
+            request,
+            payload,
+            area="drivers",
+            entity_type="driver",
+            entity_id=owner_id,
+            summary=f"Add contact {payload.display_name} for driver {record.name}",
+        )
     request_hash = commands.fingerprint(
         request.method, request.url.path, payload.model_dump(mode="json")
     )
@@ -626,12 +654,25 @@ def contact_owner_of_link(link: ContactLink) -> tuple[str, UUID]:
 def update_contact(
     contact_id: UUID,
     payload: ContactUpdate,
+    request: Request,
     principal: Writer,
     session: Database,
     owner: str = Query(max_length=80),
 ) -> dict[str, Any]:
     kind, owner_id = parse_owner(owner)
     require_write(principal, kind)
+    if kind == "driver":
+        driver = owned(session, principal, kind, owner_id)
+        gate(
+            session,
+            principal,
+            request,
+            payload,
+            area="drivers",
+            entity_type="driver",
+            entity_id=owner_id,
+            summary=f"Change contact {payload.display_name} of driver {driver.name}",
+        )
     person = session.scalar(
         select(ContactPerson)
         .where(
@@ -948,7 +989,7 @@ CREDENTIAL_STATUSES = {
 
 
 def visible_credentials(principal: Principal) -> tuple[str, ...]:
-    if is_admin(principal.roles):
+    if is_admin(principal.roles) or {"HR", "SAFETY"} & set(principal.roles):
         return ("HAZMAT", "TWIC", "WORK_AUTHORIZATION")
     if can_write(principal.roles, "drivers"):
         return ("HAZMAT", "TWIC")  # service capability; work authorization redacted
@@ -993,12 +1034,23 @@ def put_credential(
     driver_id: UUID,
     credential_type: Literal["HAZMAT", "TWIC", "WORK_AUTHORIZATION"],
     payload: CredentialInput,
+    request: Request,
     principal: Writer,
     session: Database,
 ) -> dict[str, Any]:
     if credential_type not in visible_credentials(principal):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change this credential.")
-    owned(session, principal, "driver", driver_id)
+    driver = owned(session, principal, "driver", driver_id)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="drivers",
+        entity_type="driver",
+        entity_id=driver_id,
+        summary=f"Set {credential_type.replace('_', ' ').lower()} for driver {driver.name}",
+    )
     if payload.status not in CREDENTIAL_STATUSES[credential_type]:
         raise ApiError(422, "INVALID_STATUS", "Choose one of the listed statuses.")
     row = session.scalar(

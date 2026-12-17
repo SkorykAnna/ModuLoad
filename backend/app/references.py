@@ -10,8 +10,10 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import commands
+from app.approvals import gate
 from app.auth import CurrentUser, Principal, Writer
 from app.crews import has_commitments
+from app.db.directory_models import SiteProfile
 from app.db.reference_models import (
     AuditEvent,
     Driver,
@@ -24,7 +26,7 @@ from app.db.reference_models import (
 from app.db.session import Database
 from app.errors import ApiError
 from app.geocoding import ZIP_PATTERN, complete_address, geocode_values, is_mappable
-from app.permissions import can_write
+from app.permissions import can_write, is_storage
 from app.timezones import resolve
 
 router = APIRouter(prefix="/api/v1", tags=["Reference data"])
@@ -387,6 +389,67 @@ def locate(
     return {**values, "timezone": resolve(latitude, longitude, payload.state, payload.timezone)[0]}
 
 
+# Fields anyone who edits drivers or trucks may change without approval (ADR 0022).
+FREE_FIELDS = frozenset({"notes"})
+LABELS = {"drivers": "driver", "vehicles": "truck", "locations": "warehouse site"}
+
+
+def approval_gate(
+    kind: Kind,
+    payload: ReferenceInput,
+    principal: Principal,
+    session: Session,
+    request: Request,
+    record_id: UUID | None,
+) -> None:
+    """Driver and truck records, and warehouse sites, change only with an admin's approval."""
+    if kind not in LABELS:
+        return
+    model = MODELS[kind]
+    current = (
+        session.scalar(
+            select(model).where(
+                model.id == record_id, model.organization_id == principal.organization_id
+            )
+        )
+        if record_id
+        else None
+    )
+    if kind == "locations":
+        site = (
+            session.scalar(select(SiteProfile).where(SiteProfile.location_id == current.id))
+            if current is not None
+            else None
+        )
+        if not is_storage(site):
+            return
+    values = payload.model_dump(exclude={"version"})
+    changed = (
+        sorted(name for name, value in values.items() if getattr(current, name, value) != value)
+        if current is not None
+        else sorted(values)
+    )
+    if current is not None and set(changed) <= FREE_FIELDS:
+        return
+    label = LABELS[kind]
+    name = values.get("name") or (current.name if current is not None else "")
+    summary = (
+        f"Change {label} {current.name}: {', '.join(changed)}"
+        if current is not None
+        else f"New {label} {name}"
+    )
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="warehouse-sites" if kind == "locations" else kind,
+        entity_type=label.replace(" ", "_"),
+        entity_id=record_id,
+        summary=summary,
+    )
+
+
 def save(
     kind: Kind,
     payload: ReferenceInput,
@@ -398,6 +461,7 @@ def save(
 ) -> dict[str, object]:
     if not can_write(principal.roles, kind):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change this directory.")
+    approval_gate(kind, payload, principal, session, request, record_id)
     fingerprint = commands.fingerprint(
         request.method, request.url.path, payload.model_dump(mode="json")
     )

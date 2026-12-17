@@ -90,7 +90,7 @@ class ReleaseInput(Strict):
 
 
 def need_writer(principal: Principal) -> None:
-    if not can_write(principal.roles, "shipments"):
+    if not can_write(principal.roles, "warehouse"):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change warehouse records.")
 
 

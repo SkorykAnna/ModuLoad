@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -15,7 +16,7 @@ from app.db.models import Organization
 from app.db.reference_models import AuthSession, Membership, MembershipFacility, User
 from app.db.session import Database
 from app.errors import ApiError
-from app.permissions import is_admin
+from app.permissions import WRITE_ACCESS, can_read, is_admin
 from app.throttle import (
     clear_user,
     client_address,
@@ -146,8 +147,9 @@ def verify_csrf(request: Request, principal: Principal) -> None:
 
 
 def writer(request: Request, principal: CurrentUser) -> Principal:
+    """Any role that may change something; each endpoint still checks its own area."""
     verify_csrf(request, principal)
-    if not {"ADMIN", "DISPATCHER"} & set(principal.roles):
+    if not any(WRITE_ACCESS.get(role) for role in principal.roles):
         raise ApiError(403, "READ_ONLY", "Your role can view reference data but cannot change it.")
     return principal
 
@@ -168,6 +170,17 @@ def admin_writer(request: Request, principal: CurrentUser) -> Principal:
 
 AdminReader = Annotated[Principal, Depends(admin_reader)]
 AdminWriter = Annotated[Principal, Depends(admin_writer)]
+
+
+def area_reader(area: str) -> Callable[[Principal], Principal]:
+    """Router guard: freight, warehouse and money screens are not for HR or Safety (ADR 0022)."""
+
+    def guard(principal: CurrentUser) -> Principal:
+        if not can_read(principal.roles, area):
+            raise ApiError(403, "AREA_FORBIDDEN", "Your role does not work with this area.")
+        return principal
+
+    return guard
 
 
 def identity(principal: Principal, session: Database) -> Identity:

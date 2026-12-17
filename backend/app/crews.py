@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import commands
+from app.approvals import gate
 from app.auth import CurrentUser, Principal, Writer
 from app.catalog import FEATURES
 from app.db.directory_models import (
@@ -72,6 +73,16 @@ def audit(session: Session, principal: Principal, kind: str, entity: UUID, actio
 def need_writer(principal: Principal) -> None:
     if not (can_write(principal.roles, "drivers") and can_write(principal.roles, "vehicles")):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change crews or statuses.")
+
+
+def crew_summary(session: Session, verb: str, vehicle_id: UUID) -> str:
+    vehicle = session.get(Vehicle, vehicle_id)
+    return f"{verb} on {vehicle.name if vehicle else 'a truck'}"
+
+
+def assignment_summary(session: Session, verb: str, assignment_id: UUID) -> str:
+    assignment = session.get(CrewAssignment, assignment_id)
+    return crew_summary(session, verb, assignment.vehicle_id) if assignment else verb
 
 
 # ------------------------------------------------------------------ projection
@@ -619,6 +630,16 @@ def create_crew(
     payload: CrewInput, request: Request, principal: Writer, session: Database, key: IdempotencyKey
 ) -> dict[str, Any]:
     need_writer(principal)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="crews",
+        entity_type="crew",
+        entity_id=None,
+        summary=crew_summary(session, "Seat a new crew", payload.vehicle_id),
+    )
     request_hash = commands.fingerprint(
         request.method, request.url.path, payload.model_dump(mode="json")
     )
@@ -674,10 +695,24 @@ def create_crew(
 
 @router.post("/resources/crew-assignments/{assignment_id}/activate")
 def activate_crew(
-    assignment_id: UUID, payload: ActivateInput, principal: Writer, session: Database
+    assignment_id: UUID,
+    payload: ActivateInput,
+    request: Request,
+    principal: Writer,
+    session: Database,
 ) -> dict[str, Any]:
     """A separate manual step with its own effective time; not a pickup or dispatch."""
     need_writer(principal)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="crews",
+        entity_type="crew",
+        entity_id=assignment_id,
+        summary=assignment_summary(session, "Activate a crew", assignment_id),
+    )
     assignment = locked_assignment(session, principal, assignment_id)
     if assignment.version != payload.version:
         raise ApiError(409, "STALE_VERSION", "This assignment changed. Reload it.")
@@ -705,10 +740,20 @@ def activate_crew(
 
 @router.post("/resources/crew-assignments/{assignment_id}/end")
 def end_crew(
-    assignment_id: UUID, payload: EndInput, principal: Writer, session: Database
+    assignment_id: UUID, payload: EndInput, request: Request, principal: Writer, session: Database
 ) -> dict[str, Any]:
     """Frees the truck and driver(s); history stays, cargo custody is untouched."""
     need_writer(principal)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="crews",
+        entity_type="crew",
+        entity_id=assignment_id,
+        summary=assignment_summary(session, "End a crew", assignment_id),
+    )
     assignment = locked_assignment(session, principal, assignment_id)
     if assignment.version != payload.version:
         raise ApiError(409, "STALE_VERSION", "This assignment changed. Reload it.")
@@ -729,9 +774,19 @@ def end_crew(
 
 @router.post("/resources/crew-assignments/{assignment_id}/cancel")
 def cancel_crew(
-    assignment_id: UUID, payload: EndInput, principal: Writer, session: Database
+    assignment_id: UUID, payload: EndInput, request: Request, principal: Writer, session: Database
 ) -> dict[str, Any]:
     need_writer(principal)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="crews",
+        entity_type="crew",
+        entity_id=assignment_id,
+        summary=assignment_summary(session, "Cancel a planned crew", assignment_id),
+    )
     assignment = locked_assignment(session, principal, assignment_id)
     if assignment.version != payload.version:
         raise ApiError(409, "STALE_VERSION", "This assignment changed. Reload it.")
@@ -756,6 +811,16 @@ def reassign_crew(
 ) -> dict[str, Any]:
     """Atomically end the current crew and start the new one on the same vehicle."""
     need_writer(principal)
+    gate(
+        session,
+        principal,
+        request,
+        payload,
+        area="crews",
+        entity_type="crew",
+        entity_id=assignment_id,
+        summary=assignment_summary(session, "Move a driver / change the crew", assignment_id),
+    )
     request_hash = commands.fingerprint(
         request.method, request.url.path, payload.model_dump(mode="json")
     )

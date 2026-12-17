@@ -42,7 +42,7 @@ DEMO_FACILITIES = (
     ("facility:detroit", "Detroit demo cross-dock", "2 Woodward Ave", "Detroit", "MI", "48226",
      "America/Detroit", "42.328935", "-83.044505", "2 WOODWARD AVE, DETROIT, MI, 48226"),
 )  # fmt: skip
-DEMO_USERS = {"demo.admin": "ADMIN", "demo.viewer": "READ_ONLY", "demo.dispatcher": "DISPATCHER"}
+DEMO_USERS = {"demo.admin": "OWNER", "demo.viewer": "READ_ONLY", "demo.dispatcher": "DISPATCHER"}
 
 
 def seed(session: Session, passwords: dict[str, str]) -> dict[str, int]:

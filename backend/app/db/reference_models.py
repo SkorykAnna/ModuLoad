@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     Numeric,
     String,
@@ -58,7 +59,16 @@ class Membership(Base):
             name="roles_nonempty",
         ),
         CheckConstraint(
-            'roles <@ \'["ADMIN", "DISPATCHER", "READ_ONLY"]\'::jsonb', name="roles_known"
+            'roles <@ \'["OWNER", "ADMIN", "DISPATCHER", "ACCOUNTING", "HR", '
+            '"SAFETY", "WAREHOUSE", "READ_ONLY"]\'::jsonb',
+            name="roles_known",
+        ),
+        # One owner per organization (ADR 0022); ownership moves only by transfer.
+        Index(
+            "uq_memberships_one_owner",
+            "organization_id",
+            unique=True,
+            postgresql_where=text("roles ? 'OWNER'"),
         ),
     )
 

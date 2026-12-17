@@ -31,7 +31,7 @@ from app.db.reference_models import AuditEvent
 from app.db.session import Database
 from app.db.shipment_models import Shipment, ShipmentStop, StopConfirmation
 from app.errors import ApiError
-from app.permissions import can_write
+from app.permissions import can_open_documents, can_write
 
 router = APIRouter(prefix="/api/v1/shipments", tags=["Shipment documents"])
 MAX_BYTES = 4 * 1024 * 1024
@@ -238,7 +238,8 @@ async def upload_document(
 def open_document(
     shipment_id: UUID, document_id: UUID, principal: CurrentUser, session: Database
 ) -> Response:
-    need_writer(principal)
+    if not can_open_documents(principal.roles):  # paperwork carries names and signatures
+        raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot open shipment documents.")
     shipment_of(session, principal, shipment_id)
     document = session.scalar(
         select(ShipmentDocument).where(
