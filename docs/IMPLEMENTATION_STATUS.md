@@ -11,7 +11,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | `main` (GitHub) → https://moduload.vercel.app | R0–R5 merged (`679756f`), production deployment READY, `/api/v1/health/ready` = 200 |
 | hosted database (Supabase) | revision **`0014_scenarios`**: migrations 0013 / 0014 applied before the merge, `btree_gist` in schema `extensions`, RLS on every public table (31 feature definitions) |
 | hosted demo data | `resource-demo-v1` not loaded yet: the owner runs `.local\seed_hosted.cmd` (asks for the Supabase connection string, never stores it) |
-| a local Windows installation | `.local\update_local.cmd` brings code, packages, migrations, seeds and npm packages up to date; its log is `.local\update_local.log` |
+| the owner's Windows copy | on `main`, database at `0014_scenarios`, `resource-demo-v1` loaded and verified (2026-12-17); `.local/update_local.py` repeats the update, log in `.local/update_local.log` |
 
 ## Milestones
 
@@ -130,10 +130,11 @@ optimizer, real tracking / HOS. Warehouses and cross-docks are directory records
 
 ## Resume point
 
-1. Local: run `.local\update_local.cmd` (or the commands in README) and check `.local\update_local.log`
-   for `0014_scenarios (head)` and `"missing": [], "edited": []`.
-2. Hosted demo data: run `.local\seed_hosted.cmd` once.
-3. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
+1. Local Windows copy: done on 2026-12-17 (`0014_scenarios`, `resource-demo-v1` verified: 66 fixtures,
+   none missing or edited). To repeat, run `.local/update_local.py` from PyCharm.
+2. Hosted demo data: run `.local\seed_hosted.cmd` once (Supabase is at `0014_scenarios`, demo pack not loaded).
+3. R-T40: automate the keyboard path and run the browser check in Edge.
+4. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
 
 ## History
 
