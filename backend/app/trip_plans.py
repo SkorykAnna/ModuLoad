@@ -393,17 +393,17 @@ def save_plan(
     for stop_id, stop in existing_stops.items():
         if not stop.locked:
             continue
-        sent = next(((i, s) for i, s in enumerate(payload.stops) if s.id == stop_id), (None, None))
-        index, item = sent
-        if item is None or (
-            item.locked and (index != stop.position or item.location_id != stop.location_id)
+        index = next((i for i, s in enumerate(payload.stops) if s.id == stop_id), None)
+        sent = payload.stops[index] if index is not None else None
+        if sent is None or (
+            sent.locked and (index != stop.position or sent.location_id != stop.location_id)
         ):
             raise ApiError(
                 409, "STOP_LOCKED", f"Stop {stop.position + 1} is locked. Unlock it first."
             )
-    for item in payload.stops:
-        if item.planned_arrival is not None:
-            item.planned_arrival = aware(item.planned_arrival)
+    for stop_in in payload.stops:
+        if stop_in.planned_arrival is not None:
+            stop_in.planned_arrival = aware(stop_in.planned_arrival)
     # ---- allocations: validate before writing anything
     storage = storage_sites(session, location_ids)
     cargo_ids = {a.cargo_line_id for a in payload.allocations}
@@ -476,14 +476,14 @@ def save_plan(
             session.delete(allocation)
     session.flush()
     stop_rows: list[TripStop] = []
-    for index, item in enumerate(payload.stops):
-        row = existing_stops.get(item.id) if item.id else None
-        if row is None:
-            row = TripStop(organization_id=org, trip_id=trip.id)
-            session.add(row)
-        row.position, row.location_id = index, item.location_id
-        row.planned_arrival, row.locked = item.planned_arrival, item.locked
-        stop_rows.append(row)
+    for index, stop_in in enumerate(payload.stops):
+        stop_row = existing_stops.get(stop_in.id) if stop_in.id else None
+        if stop_row is None:
+            stop_row = TripStop(organization_id=org, trip_id=trip.id)
+            session.add(stop_row)
+        stop_row.position, stop_row.location_id = index, stop_in.location_id
+        stop_row.planned_arrival, stop_row.locked = stop_in.planned_arrival, stop_in.locked
+        stop_rows.append(stop_row)
     session.flush()
     purpose = f"Trip {trip.trip_number}"
     for item in payload.allocations:

@@ -25,9 +25,10 @@ def trip(client, headers, driver="D08", vehicle="V08"):
     return created.json()
 
 
-def cargo(client, code, index=0):
+def cargo(client, code, commodity=""):
     shipment = client.get(f"/api/v1/shipments/{sid(code)}").json()
-    return shipment["id"], shipment["cargo_lines"][index]["id"]
+    line = next(c for c in shipment["cargo_lines"] if commodity in (c["commodity"] or ""))
+    return shipment["id"], line["id"]
 
 
 def put_plan(client, headers, trip_id, version, stops, allocations):
@@ -39,8 +40,8 @@ def put_plan(client, headers, trip_id, version, stops, allocations):
     )  # fmt: skip
 
 
-def direct(client, code, pickup, delivery, quantity, index=0):
-    shipment_id, line_id = cargo(client, code, index)
+def direct(client, code, pickup, delivery, quantity, commodity=""):
+    shipment_id, line_id = cargo(client, code, commodity)
     return {"shipment_id": shipment_id, "cargo_line_id": line_id, "pickup_stop": pickup,
             "delivery_stop": delivery, "quantity": quantity}  # fmt: skip
 
@@ -52,8 +53,8 @@ def test_three_shipments_segments_publish_dispatch_and_conservation(workspace):
     # F02 pick S01 + S04-B · F01 drop S01, pick S04-A · F03 pick S03 · F05 drop S04 · F04 drop S03
     allocations = [
         direct(client, "S01", 0, 1, "1"),
-        direct(client, "S04", 0, 3, "2", index=1),
-        direct(client, "S04", 1, 3, "1", index=0),
+        direct(client, "S04", 0, 3, "2", "Line B"),
+        direct(client, "S04", 1, 3, "1", "Line A"),
         direct(client, "S03", 2, 4, "2"),
     ]
     saved = put_plan(client, headers, t["id"], t["version"],
@@ -107,11 +108,11 @@ def test_overweight_segment_blocks_publish(workspace):
         t["id"],
         t["version"],
         ["F01", "F03", "F05", "F04"],
-        [direct(client, "S04", 0, 2, "1"), direct(client, "S03", 1, 3, "2")],
+        [direct(client, "S04", 0, 2, "1", "Line A"), direct(client, "S03", 1, 3, "2")],
     ).json()
     assert [s["status"] for s in plan["segments"]] == ["OK", "OK", "OK"]
     plan = put_plan(client, headers, t["id"], plan["version"], ["F02", "F03", "F05", "F04"],
-                    [direct(client, "S04", 0, 2, "2", index=1),
+                    [direct(client, "S04", 0, 2, "2", "Line B"),
                      direct(client, "S03", 1, 3, "2")]).json()  # fmt: skip
     assert plan["segments"][1]["status"] == "OVER"
     refused = client.post(f"/api/v1/trips/{t['id']}/plan/publish", headers=headers,
