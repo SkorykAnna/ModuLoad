@@ -38,8 +38,9 @@ def state_zone(state: str | None) -> str | None:
     return STATE_TIMEZONES.get(state)
 
 
-def resolve(latitude: Decimal | None, longitude: Decimal | None, state: str | None,
-            entered: str | None) -> tuple[str | None, str | None]:
+def resolve(
+    latitude: Decimal | None, longitude: Decimal | None, state: str | None, entered: str | None
+) -> tuple[str | None, str | None]:
     """(zone, source): the map point wins, then a zone someone entered, then a one-zone state."""
     mapped = zone_at(latitude, longitude)
     if mapped:
