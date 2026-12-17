@@ -75,9 +75,8 @@ importer SUM fix.
 | Migrations | `alembic upgrade head`, `alembic check`, `alembic downgrade 0012_confirmations`, `alembic upgrade head`, `alembic current` | **Passed**, `0014_scenarios (head)` |
 | Backend tests | `python -m pytest` with `TMS_TEST_DATABASE_URL` | **113 passed** |
 | Seed | `seed_demo_clean`; `seed_scenarios` (dry run); `--apply` twice; `--verify` | **Passed**: second apply created 0 rows; verify: 66 fixtures, 0 missing, 0 edited |
-| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | see the row below |
-| Frontend (head `b1831d3`) | lint / typecheck / vitest / build | FRONTEND_RESULT |
-| Browser screenshots | Playwright, 1360 px admin and 390 px read-only | SHOTS_RESULT |
+| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 0 lint findings, typecheck clean, **40 tests** in 13 files, build OK |
+| Browser screenshots | Playwright against the seeded database: fleet trucks / drivers, truck crew and equipment, driver credentials and areas, brokers, broker profile, carriers, facilities map, warehouse profile, shipment fit (1360 px, Admin) and driver phones (390 px, Read-only) | **Passed**: 12 pages, no error banners or page errors; reviewed |
 | Browser E2E (`npm run test:e2e`, Edge) | needs a local Windows Edge | **Not run** |
 
 ### Acceptance evidence R-T01 … R-T42
