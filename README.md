@@ -41,6 +41,7 @@ Architecture decisions:
   - [ADR 0016](docs/decisions/0016-dashboard-metrics.md) — Overview page: week / month, miles, RPM, dispatchers, drivers, warehouse
   - [ADR 0017](docs/decisions/0017-review-fixes-confirmations.md) — Review fixes: stop confirmations and save integrity
   - [ADR 0018](docs/decisions/0018-resource-directories-and-demo-scenarios.md) — Resource directories, crews and the synthetic scenario pack
+  - [ADR 0019](docs/decisions/0019-operational-custody.md) — Local execution, warehouse custody, trip plans and delivery
 
 ## What works today
 
@@ -53,13 +54,17 @@ Architecture decisions:
   status changes with pickup / delivery / POD confirmations, rate con PDF → draft;
   load requirements, carrier assignment and an explained resource-fit check;
 - **Trips**: confirmed / planned loads, utilisation, driver replacement, TONU, pay;
+  a load plan with ordered stops, quantity allocations and capacity per segment; loading,
+  dispatch manifest, delivery outcomes, returns and POD references;
+- **Local Schedule**: local pickups, deliveries and service tasks with actual events;
+- **Warehouse**: expected inbound, receiving, handling units, bins, holds, adjustments and
+  reservations with a full history;
 - truck routing (HERE) and maps (Mapbox);
 - **Overview**: week / month — miles, RPM, dispatchers, drivers, warehouse costs;
 - users and roles; Light / Dark / System themes.
 
-Not implemented yet: warehouse execution (receipts / inventory), local tasks, finance,
-historical import from Excel (only a local dry run exists) and real tracking (the
-simulator is hidden).
+Not implemented yet: finance allocations, historical import from Excel (only a local dry
+run exists), POD file storage and real tracking (the simulator is hidden).
 
 ## Environment and dependencies
 
