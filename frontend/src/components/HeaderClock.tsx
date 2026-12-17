@@ -10,7 +10,7 @@ export function HeaderClock() {
     return () => window.clearInterval(timer);
   }, []);
   const local = browserZone();
-  const values = [...new Set([local, zone, ...ZONES.map(([value]) => value)])];
+  const values = [...new Set([local, ...ZONES.map(([value]) => value), zone])];
   const label = (value: string) => `${zoneLabel(value)}${value === local ? ' · this device' : ''}`;
   const time = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now);
   const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(now);

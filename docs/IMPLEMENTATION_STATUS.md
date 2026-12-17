@@ -111,6 +111,21 @@ Checks (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18): ruff and mypy clean
 head`, `check`, downgrade to `0018_execution` and back; **127 backend tests passed**; frontend
 lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation passed.
 
+## Time zones and user passwords (2026-12-17)
+
+Decision: [ADR 0021](decisions/0021-time-zones.md). No schema change.
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Zone from the map point, also in split states (El Paso → Mountain, Panama City → Central); entered zone only without a point; one-zone state as the last fallback | `tests/unit/test_timezones.py` | Passed |
+| A mapped site's zone overrides a typed appointment zone; UTC instant follows the facility zone; the list carries the first appointment's zone | `test_site_time_zone_follows_the_map` | Passed |
+| Wall-clock ⇄ instant in any zone, clock changes (skipped and repeated hour), short zone names | `frontend/tests/timeZone.test.ts` | Passed |
+| Header clock in the device zone, switching to another zone; list times in the facility's zone ("07:00 EST" for Detroit) | Edge check against the seeded sandbox | Passed |
+| Admin types or generates a first / reset password (≥ 12 characters), user must change it at first sign-in; no email | `test_admin_creates_scoped_user_who_must_change_password`, `test_admin_guards_against_lockout_and_revokes_deactivated_sessions`, `permissions.test.ts` | Passed |
+
+Checks on branch `timezones`: ruff, ruff format and mypy clean; migrations up / check / down / up;
+**131 backend tests passed**; frontend lint, typecheck, **51 vitest tests**, build; Edge E2E 2 passed.
+
 ### Checks before the R6 merge (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
 
 | Check | Command | Result |
