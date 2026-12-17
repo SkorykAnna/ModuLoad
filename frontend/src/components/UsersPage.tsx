@@ -32,7 +32,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
   const [copied, setCopied] = useState(false);
   const secretBox = useRef<HTMLDivElement>(null);
   // The password is shown where the admin is looking, not at the top of a long page.
-  useEffect(() => { if (secret) { setCopied(false); secretBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); secretBox.current?.focus(); } }, [secret]);
+  useEffect(() => { if (secret) { secretBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); secretBox.current?.focus(); } }, [secret]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,7 +62,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
     try {
       if (editing === 'new') {
         const created = await request<{ user: ManagedUser; temporary_password: string }>('/admin/users', { method: 'POST', headers: actionHeaders(identity), body: JSON.stringify(userPayload(draft, false)) });
-        setSecret({ username: created.user.username, password: created.temporary_password, chosen: Boolean(draft.password) });
+        setCopied(false); setSecret({ username: created.user.username, password: created.temporary_password, chosen: Boolean(draft.password) });
       } else {
         await request<ManagedUser>(`/admin/users/${editing.id}`, { method: 'PATCH', headers: actionHeaders(identity), body: JSON.stringify(userPayload(draft, true)) });
       }
@@ -78,7 +78,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
     setBusy(true); setError(''); setSecret(null);
     try {
       const reset = await request<{ temporary_password: string }>(`/admin/users/${resetting.id}/reset-password`, { method: 'POST', headers: actionHeaders(identity), body: JSON.stringify(newPassword ? { password: newPassword } : {}) });
-      setSecret({ username: resetting.username, password: reset.temporary_password, chosen: Boolean(newPassword) });
+      setCopied(false); setSecret({ username: resetting.username, password: reset.temporary_password, chosen: Boolean(newPassword) });
       setResetting(null); setNewPassword(''); setReload(value => value + 1);
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }

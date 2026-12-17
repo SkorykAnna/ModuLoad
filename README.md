@@ -63,7 +63,10 @@ Architecture decisions:
   reservations with a full history;
 - truck routing (HERE) and maps (Mapbox);
 - **Overview**: week / month — miles, RPM, dispatchers, drivers, warehouse costs;
-- users and roles; Light / Dark / System themes.
+- time zones: each site's zone comes from its map point; pickup and delivery times show in the
+  facility's local time; a clock in the top bar picks the zone for all other times;
+- users and roles (admins set or generate first passwords; no email is sent); Light / Dark /
+  System themes.
 
 Not implemented yet: finance allocations, historical import from Excel (only a local dry
 run exists) and real tracking (the simulator is hidden). Documents are kept in the database

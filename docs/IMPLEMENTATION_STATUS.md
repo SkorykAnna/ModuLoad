@@ -31,6 +31,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed** |
 | Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed** |
 | Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed** |
+| Time zones (ADR 0021) | site zone from the map point (offline), facility-local appointment / pickup / delivery / receipt / local task times, header clock with a display-zone picker; admin-set first passwords | **Passed** |
 | Shipment documents (ADR 0020) | rate confirmation kept from the import, BOL + cargo photo before a pickup, POD file to close, soft removal, viewer cannot open files (`0019`) | **Passed** |
 | Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
 

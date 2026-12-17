@@ -29,7 +29,7 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 |---|---|
 | parties | `roles` (BROKER / CUSTOMER / SHIPPER / RECEIVER / CARRIER / OPERATING_ENTITY); one identity for several roles |
 | party_profiles | approval status, Do not use + reason (Admin), allowed channels + `channel_policy`, service areas / notes, account reference |
-| locations | kind CITY / FACILITY / UNRESOLVED, street address, `address_line2`, city, state, ZIP, timezone, latitude / longitude, `geocode_status` (NONE / GEOCODED / NOT_FOUND / FAILED / MANUAL / DEMO_POINT), `geocode_source`, `coordinate_precision` |
+| locations | kind CITY / FACILITY / UNRESOLVED, street address, `address_line2`, city, state, ZIP, timezone (from the map point when there is one, ADR 0021), latitude / longitude, `geocode_status` (NONE / GEOCODED / NOT_FOUND / FAILED / MANUAL / DEMO_POINT), `geocode_source`, `coordinate_precision` |
 | site_profiles | per FACILITY: capabilities (SHIPPER / RECEIVER / WAREHOUSE / CROSS_DOCK), hours, appointment / access instructions, long loading / unloading, typical minutes, dock-high only, liftgate required, strict appointment, POC only, escort, airport; warehouse ownership, fee mode / rate / unit, cost and handling speed |
 | equipment_profiles | reusable templates: category, nominal and interior dimensions, door / wheel-well widths, floor spots, payload, GVWR / GCWR, measurement status / source / reviewed date |
 | drivers | ownership COMPANY / CONTRACTED, carrier party, pay type / rate |

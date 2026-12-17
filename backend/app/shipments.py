@@ -387,7 +387,10 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
             confirmed[item.stop_id].append(item)
     site_ids = {stop.location_id for stop in stops if stop.location_id}
     sites = (
-        {site.id: site for site in session.scalars(select(Location).where(Location.id.in_(site_ids)))}
+        {
+            site.id: site
+            for site in session.scalars(select(Location).where(Location.id.in_(site_ids)))
+        }
         if site_ids
         else {}
     )
@@ -400,7 +403,7 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
                 "sequence": stop.sequence,
                 "stop_type": stop.stop_type,
                 "location_id": str(stop.location_id) if stop.location_id else None,
-                # The facility's zone (ADR 0021); a stop without a site falls back to its appointment.
+                # The facility's zone (ADR 0021); without a site, the appointment's zone.
                 "timezone": site_zone(sites.get(stop.location_id) if stop.location_id else None)
                 or (appointment.timezone if appointment else None),
                 "unresolved_location": stop.unresolved_location,

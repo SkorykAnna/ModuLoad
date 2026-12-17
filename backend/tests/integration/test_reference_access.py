@@ -434,7 +434,11 @@ def test_admin_creates_scoped_user_who_must_change_password(workspace):
     typed = client.post(
         "/api/v1/admin/users",
         headers=headers,
-        json={"username": "day.dispatch", "roles": ["DISPATCHER"], "password": "First-password-2027"},
+        json={
+            "username": "day.dispatch",
+            "roles": ["DISPATCHER"],
+            "password": "First-password-2027",
+        },
     )
     assert typed.status_code == 201 and typed.json()["temporary_password"] == "First-password-2027"
     assert typed.json()["user"]["password_change_required"] is True
@@ -503,7 +507,9 @@ def test_admin_guards_against_lockout_and_revokes_deactivated_sessions(workspace
     assert reset.status_code == 200 and len(reset.json()["temporary_password"]) >= 16
     # The admin may choose the password instead; it still has to be changed at first sign-in.
     short = client.post(
-        f"/api/v1/admin/users/{viewer_id}/reset-password", headers=headers, json={"password": "short"}
+        f"/api/v1/admin/users/{viewer_id}/reset-password",
+        headers=headers,
+        json={"password": "short"},
     )
     assert short.status_code == 422
     chosen = client.post(
@@ -1202,10 +1208,12 @@ def test_site_time_zone_follows_the_map(workspace):
     """ADR 0021: a site's zone comes from its map point, and its local times use it."""
     client, _ = workspace
     headers = login(client)
-    el_paso = client.post(
+    el_paso = send(
+        client,
+        "POST",
         "/api/v1/references/locations",
-        headers=headers,
-        json={
+        headers,
+        {
             "name": "El Paso dock",
             "kind": "FACILITY",
             "address_line": "1 Main St",
@@ -1220,10 +1228,12 @@ def test_site_time_zone_follows_the_map(workspace):
         "America/Denver",
         "MAP",
     )
-    unmapped = client.post(
+    unmapped = send(
+        client,
+        "POST",
         "/api/v1/references/locations",
-        headers=headers,
-        json={"name": "Somewhere in Texas", "kind": "CITY", "city": "Austin", "state": "TX"},
+        headers,
+        {"name": "Somewhere in Texas", "kind": "CITY", "city": "Austin", "state": "TX"},
     )
     assert unmapped.json()["timezone"] is None  # split state, no point: unknown
     payload = shipment_payload()

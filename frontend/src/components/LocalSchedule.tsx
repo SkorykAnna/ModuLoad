@@ -35,7 +35,7 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
   const [kind, setKind] = useState('ARRIVAL');
   const [legId, setLegId] = useState('');
   const [quantity, setQuantity] = useState('');
-  const [occurred, setOccurred] = useState(() => nowIn(clock));
+  const [occurred, setOccurred] = useState('');
   const [notes, setNotes] = useState('');
   const command = useRef({ payload: '', key: crypto.randomUUID() });
   const writer = canWrite(identity, 'shipments');
@@ -46,7 +46,8 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
   const planZone = (legs[0] && sites.get(legs[0].origin_id)?.timezone) || clock;
   const taskZone = (t: Task | null) => t?.timezone || clock;
   const openZone = task?.timezone || clock;
-  useEffect(() => { setOccurred(nowIn(openZone)); }, [task?.id, openZone]);
+  // Until edited, the actual time is "now" at the task's site.
+  const occurredValue = occurred || nowIn(openZone);
   const day = route.params.day ?? '';
   const span = route.params.span ?? 'day';
   useEffect(() => {
@@ -109,7 +110,7 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
     {route.id && route.id !== 'new' && task && <section className="panel"><h2>{task.title}</h2><p>{task.state} · Revision {task.version}</p>{task.notes && <p>{task.notes}</p>}
       {writer && ['DRAFT', 'ASSIGNED'].includes(task.state) && <><SearchSelect kind="drivers" value={driver} onChange={setDriver} label="Assign driver" emptyLabel="Choose driver" /><SearchSelect kind="vehicles" value={vehicle} onChange={setVehicle} label="Assign vehicle" emptyLabel="Choose vehicle" /><button disabled={busy || !driver || !vehicle} onClick={() => void send(`/local-tasks/${task.id}/actions`, { action: 'ASSIGN', version: task.version, driver_id: driver, vehicle_id: vehicle })}>Assign resources</button><button disabled={busy || task.state !== 'ASSIGNED'} onClick={() => void send(`/local-tasks/${task.id}/actions`, { action: 'DISPATCH', version: task.version })}>Dispatch local task</button><label>Cancellation reason<input value={notes} onChange={e => setNotes(e.target.value)} /></label><button disabled={busy || !notes} onClick={() => void send(`/local-tasks/${task.id}/actions`, { action: 'CANCEL', version: task.version, reason: notes })}>Cancel local task</button></>}
       <h3>Expected and actual pickup</h3><ul>{task.legs.map((l, i) => <li key={l.id}>Leg {i + 1}: expected {l.expected_quantity}, picked {l.picked_quantity}, pending {l.pending_quantity}</li>)}</ul>
-      {writer && active && <form onSubmit={e => { e.preventDefault(); void send(`/local-tasks/${task.id}/events`, { version: task.version, kind, occurred_at: fromZonedInput(occurred, taskZone(task)), leg_id: kind === 'PICKUP' ? legId || null : null, quantity: kind === 'PICKUP' ? quantity || null : null, notes: notes || null }); }}><h3>Record actual event</h3><label>Event<select value={kind} onChange={e => setKind(e.target.value)}>{['ARRIVAL', 'PICKUP', 'DEPARTURE', 'COMPLETE', 'FAIL'].map(k => <option key={k}>{k}</option>)}</select></label><label>Actual time ({zoneLabel(taskZone(task))})<input type="datetime-local" required value={occurred} onChange={e => setOccurred(e.target.value)} /></label>{kind === 'PICKUP' && <><label>Pickup leg<select value={legId} required onChange={e => setLegId(e.target.value)}><option value="">Choose leg</option>{task.legs.map((l, i) => <option key={l.id} value={l.id}>Leg {i + 1}: {l.pending_quantity} pending</option>)}</select></label><label>Picked quantity<input type="number" step="0.01" min="0.01" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label></>}<label>Event notes / failure reason<textarea value={notes} required={kind === 'FAIL'} onChange={e => setNotes(e.target.value)} /></label><button disabled={busy}>Confirm actual event</button></form>}
+      {writer && active && <form onSubmit={e => { e.preventDefault(); void send(`/local-tasks/${task.id}/events`, { version: task.version, kind, occurred_at: fromZonedInput(occurredValue, taskZone(task)), leg_id: kind === 'PICKUP' ? legId || null : null, quantity: kind === 'PICKUP' ? quantity || null : null, notes: notes || null }); }}><h3>Record actual event</h3><label>Event<select value={kind} onChange={e => setKind(e.target.value)}>{['ARRIVAL', 'PICKUP', 'DEPARTURE', 'COMPLETE', 'FAIL'].map(k => <option key={k}>{k}</option>)}</select></label><label>Actual time ({zoneLabel(taskZone(task))})<input type="datetime-local" required value={occurredValue} onChange={e => setOccurred(e.target.value)} /></label>{kind === 'PICKUP' && <><label>Pickup leg<select value={legId} required onChange={e => setLegId(e.target.value)}><option value="">Choose leg</option>{task.legs.map((l, i) => <option key={l.id} value={l.id}>Leg {i + 1}: {l.pending_quantity} pending</option>)}</select></label><label>Picked quantity<input type="number" step="0.01" min="0.01" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label></>}<label>Event notes / failure reason<textarea value={notes} required={kind === 'FAIL'} onChange={e => setNotes(e.target.value)} /></label><button disabled={busy}>Confirm actual event</button></form>}
       <h3>Actual event history</h3><ol>{task.events.map(e => <li key={e.id}>{formatIn(e.occurred_at, taskZone(task))} · {e.kind}{e.quantity && ` · ${e.quantity} units`}{e.notes && ` · ${e.notes}`}</li>)}</ol></section>}
   </>;
 }
