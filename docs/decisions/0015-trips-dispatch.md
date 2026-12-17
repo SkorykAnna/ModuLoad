@@ -1,35 +1,35 @@
-# ADR 0015 — Трипи, підтверджені й заплановані партіали, заміна водія, TONU, нарахування
+# ADR 0015 — Trips, confirmed and planned partials, driver change, TONU, charges
 
-Статус: ACCEPTED, 2026-12-16. Рішення власниці (відповіді на запитання того ж дня).
+Status: ACCEPTED, 2026-12-16. Owner decisions (answers given the same day).
 
-## Рішення
+## Decision
 
-1. **Трип** = один рейс траку (`trips`, номер `TR-000001`). Кожен rate con — окремий
-   shipment зі своїми references і ставкою; кілька shipments їдуть в одному трипі
-   (`trip_shipments`). Shipment може бути лише в одному трипі одночасно.
-2. **Commitment**: `CONFIRMED` (їде) або `TENTATIVE` (запланований партіал, може не
-   поїхати). TENTATIVE резервує місце, але завантаженість показується двома числами:
-   «confirmed» і «with planned» проти floor spots / payload траку. Невідомі кількості
-   не вгадуються — рахується відоме, решта позначається.
-3. Статуси трипу: PLANNED → DISPATCHED → IN_PROGRESS → COMPLETED (і CANCELLED;
-   DISPATCHED можна повернути в PLANNED). Dispatch вимагає водія й трак. Призначення
-   до трипу не створює фактичних подій (пікап/доставка).
-4. **Заміна водія / траку** після dispatch — лише через `driver-changes` з причиною
-   (BREAKDOWN — recovery, LOAD_SOLD, HOS, DRIVER_UNAVAILABLE, OTHER), місцем передачі,
-   часом і нотатками; історія зберігається. У PLANNED — просте призначення.
-5. **Нарахування** (`shipment_charges`): LINEHAUL, ACCESSORIAL, TONU; USD; джерело
-   MANUAL або RATECON (імпорт rate con записує linehaul + accessorials або all-in total).
-6. **TONU**: брокер скасував після dispatch → shipment (BOOKED/ACTIVE) стає CANCELLED,
-   TONU записується як дохід; TONU не видаляється. Скасований shipment не рахується в
-   завантаженості трипу.
-7. Нові shipments отримують номер `ML-000001` (раніше `CB-`; старі номери не змінюються).
-8. UI: «New shipment» починається з імпорту одного або кількох rate con (кілька → один
-   трип, для кожного — Confirmed/Planned); стоп вибирає або створює facility з повною
-   адресою (назва, вулиця, suite/dock, місто, штат, ZIP; часовий пояс за штатом);
-   сторінка shipment має панель Dispatch; новий розділ Trips.
+1. A **trip** is one truck run (`trips`, number `TR-000001`). Each rate con is a separate
+   shipment with its own references and rate; several shipments travel on one trip
+   (`trip_shipments`). A shipment can be on only one trip at a time.
+2. **Commitment**: `CONFIRMED` (it goes) or `TENTATIVE` (a planned partial that may not go).
+   TENTATIVE reserves space, and utilisation is shown as two numbers, "confirmed" and "with
+   planned", against the truck's floor spots / payload. Unknown quantities are not guessed:
+   the known part is counted and the rest is flagged.
+3. Trip statuses: PLANNED → DISPATCHED → IN_PROGRESS → COMPLETED (and CANCELLED;
+   DISPATCHED can return to PLANNED). Dispatch needs a driver and a truck. Assigning to a
+   trip creates no actual events (pickup / delivery).
+4. **Driver / truck replacement** after dispatch goes only through `driver-changes` with a
+   reason (BREAKDOWN — recovery, LOAD_SOLD, HOS, DRIVER_UNAVAILABLE, OTHER), hand-over place,
+   time and notes; the history is kept. In PLANNED it is a plain assignment.
+5. **Charges** (`shipment_charges`): LINEHAUL, ACCESSORIAL, TONU; USD; source MANUAL or
+   RATECON (a rate con import records linehaul + accessorials or an all-in total).
+6. **TONU**: the broker cancels after dispatch → the shipment (BOOKED / ACTIVE) becomes
+   CANCELLED and TONU is recorded as revenue; TONU is never deleted. A cancelled shipment does
+   not count towards trip utilisation.
+7. New shipments are numbered `ML-000001` (previously `CB-`; old numbers are not changed).
+8. UI: "New shipment" starts with importing one or more rate cons (several → one trip, each
+   Confirmed or Planned); a stop picks or creates a facility with a full address (name,
+   street, suite / dock, city, state, ZIP; time zone by state); the shipment page has a
+   Dispatch panel; a new Trips section.
 
-## Відкрите
+## Open
 
-- Платежі перевізникам (payable), детеншн за часом, HOS-розрахунок — пізніше.
-- Recovery як окремий відрізок трипу з перевантаженням — не зараз (обрано простішу
-  модель «заміна з причиною та історією»).
+- Carrier payables, time-based detention and HOS calculation come later.
+- Recovery as a separate trip segment with a transload is not planned now (the simpler
+  "replacement with a reason and history" model was chosen).

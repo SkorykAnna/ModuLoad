@@ -1,38 +1,39 @@
-# ADR 0012 — Повні адреси; координати лише з геокодування адреси
+# ADR 0012 — Full addresses; coordinates only from address geocoding
 
-Статус: ACCEPTED, 2026-12-16.
+Status: ACCEPTED, 2026-12-16.
 
-## Контекст
+## Context
 
-Власниця: адреси завжди вводяться як вулиця, місто, (штат), ZIP; координати
-отримуються з адреси, вручну не вводяться; карта й маршрут не рахуються без
-нормальних адрес.
+Owner: addresses are always entered as street, city, state and ZIP; coordinates come from
+the address and are never typed in; the map and route are not computed without proper
+addresses.
 
-Раніше UI дозволяв ручні координати й пошук через Mapbox у браузері. Умови Mapbox і
-HERE дозволяють зберігати результати геокодування лише в платних «permanent» тарифах.
+The UI previously allowed manual coordinates and a Mapbox search in the browser. The Mapbox
+and HERE terms allow storing geocoding results only on paid "permanent" plans.
 
-## Рішення
+## Decision
 
-1. Facility: обов'язкові street address, city, state, ZIP (`12345` або `12345-6789`);
-   додано необов'язкове `address_line2` (suite / dock / building), воно не
-   геокодується. City і Unresolved — без вулиці, на карту не потрапляють.
-2. API більше не приймає latitude/longitude/geocode_*: сервер геокодує повну адресу
-   через **US Census Geocoder** (безкоштовно, без ключа, державні дані, результат
-   можна зберігати; лише США). Статуси: GEOCODED, NOT_FOUND, FAILED (сервіс не
-   відповів), NONE (адреса неповна), MANUAL (лише старі записи).
-3. Повторне геокодування — тільки коли змінилась адреса (порівняння без регістру й
-   зайвих пробілів, ZIP за першими 5 цифрами).
-4. `mappable` = повна адреса + GEOCODED. Карта shipment і `road-route` вимагають
-   цього для кожного stop; інакше 422 `ROUTE_NOT_MAPPABLE`.
-5. Міграція `0009_addresses`: колонка `address_line2`, розширений
+1. Facility: street address, city, state and ZIP (`12345` or `12345-6789`) are required;
+   an optional `address_line2` (suite / dock / building) is not geocoded. City and
+   Unresolved locations have no street and do not appear on the map.
+2. The API no longer accepts latitude / longitude / geocode_*: the server geocodes the full
+   address with the **US Census Geocoder** (free, no key, public-domain data whose results
+   may be stored; US only). Statuses: GEOCODED, NOT_FOUND, FAILED (the service did not
+   answer), NONE (incomplete address), MANUAL (legacy records only) and DEMO_POINT
+   (authored synthetic points, ADR 0018).
+3. Geocoding runs again only when the address changed (case- and space-insensitive
+   comparison, ZIP by its first 5 digits).
+4. `mappable` = a full address and GEOCODED (or DEMO_POINT). The shipment map and
+   `road-route` require it for every stop; otherwise 422 `ROUTE_NOT_MAPPABLE`.
+5. Migration `0009_addresses`: column `address_line2`, a widened
    `ck_locations_geocode_status_valid`, `ck_locations_postal_code_format` NOT VALID
-   (старі рядки не блокують міграцію).
-6. Демо-склади — публічні адреси міських адміністрацій (Chicago City Hall, Lombard
-   Village Hall, Detroit municipal center) з координатами, отриманими один раз з
-   Census; демо-shipment CB-DEMO-1 починається з «Chicago demo shipper».
+   (old rows do not block the migration).
+6. Demo warehouses use public addresses of city halls (Chicago City Hall, Lombard Village
+   Hall, Detroit municipal center) with coordinates fetched once from Census; the demo
+   shipment CB-DEMO-1 starts at "Chicago demo shipper".
 
-## Обмеження
+## Limitations
 
-- Census інтерполює точку по діапазону будинків; новобудови можуть не знаходитись
-  (NOT_FOUND) — тоді треба перевірити адресу. Ручного pin поки немає.
-- Канада/Мексика не підтримуються.
+- Census interpolates a point along the house-number range; new buildings may not be found
+  (NOT_FOUND) and the address then needs checking. There is no manual pin.
+- Canada and Mexico are not supported.

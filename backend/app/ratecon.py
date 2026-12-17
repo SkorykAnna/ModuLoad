@@ -1,6 +1,6 @@
 """Rate confirmation PDF → reviewable shipment draft (ADR 0013).
 
-Rule-based and local: no AI service, nothing is stored. Text PDFs only (no OCR).
+Rule-based and local: no external service, nothing is stored. Text PDFs only (no OCR).
 Every value carries the source line so the dispatcher can check it before saving.
 """
 

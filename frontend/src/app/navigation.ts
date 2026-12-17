@@ -11,7 +11,9 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener('hashchange', listener);
 }
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return parseRoute(useSyncExternalStore(subscribe, () => window.location.hash));
+}
+export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const params = new URLSearchParams(query);
   const page: Page = path in labels ? path as Kind : path in directoryLabels ? path as DirectoryView : path === 'users' || path === 'account' || path === 'shipments' || path === 'trips' ? path : 'overview';

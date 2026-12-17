@@ -99,10 +99,10 @@ def test_login_logout_and_expired_sessions(workspace):
         == 401
     )
     headers = login(client)
-    old_cookie = client.cookies.get("cubature_session")
+    old_cookie = client.cookies.get("moduload_session")
     assert client.get("/api/v1/auth/session").json()["roles"] == ["ADMIN"]
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
-    client.cookies.set("cubature_session", old_cookie)
+    client.cookies.set("moduload_session", old_cookie)
     assert client.get("/api/v1/auth/session").status_code == 401
     client.cookies.clear()
     login(client)

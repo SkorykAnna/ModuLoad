@@ -1,955 +1,949 @@
-# Cubature — план довідників, ресурсів і сценаріїв перевірки
+# ModuLoad — directories, resources and verification scenarios plan
 
-Дата: **2026-12-16**. Статус: **план, не реалізація**.
-Підстава: запит власниці та уточнення POC only / No border areas у цій сесії.
-Рішення: [ADR 0018](decisions/0018-resource-directories-and-demo-scenarios.md).
-Базова специфікація: [TMS_MASTER_SPEC.md](TMS_MASTER_SPEC.md), зокрема §0.2, §6, §12.
+Date: **2026-12-16**. Status: **implemented on branch `resources-r1` (R0–R5); R6 deferred** —
+see the [implementation status](IMPLEMENTATION_STATUS.md) for evidence per acceptance case.
+Basis: the owner's request and her clarifications of *POC only* and *No border areas*.
+Decision record: [ADR 0018](decisions/0018-resource-directories-and-demo-scenarios.md).
+Base specification: [TMS_MASTER_SPEC.md](TMS_MASTER_SPEC.md), especially §0.2, §6 and §12.
 
-## 0. Мета та межі цього документа
+## 0. Goal and limits of this document
 
-Підготувати перевірюваний набір довідників і сценаріїв: знайти машину за cargo
-space та payload, водія за можливостями й обмеженнями, призначити solo або true
-team, вибрати брокера/керієра/місце завантаження/склад, зберегти контакти, побачити
-точки на карті й перевірити різні комбінації shipments.
+Prepare a verifiable set of directories and scenarios: find a truck by cargo space and payload,
+a driver by capabilities and restrictions, assign a solo driver or a true team, choose a broker
+/ carrier / loading site / warehouse, keep contacts, see points on the map and check different
+shipment combinations.
 
-Цей етап документації **не створює таблиць або seed**, не застосовує міграцій,
-не змінює deployment і не імпортує Excel. Агент реалізації має виконувати §14
-послідовно, фіксуючи фактичні результати після кожного зрізу.
+The plan itself created no tables or seed. Implementation follows §14 slice by slice and
+records actual results after every slice.
 
-- **CONFIRMED** — безпосередні вимоги власниці, включно з уточненнями нижче.
-- **PROPOSED** — конкретний інженерний спосіб виконання; його можна уточнити в ADR.
-- **OPEN** — невизначена бізнес-семантика; не перетворювати її на автоматичне правило.
-- Усі наведені нижче назви, габарити, payload, кількості, miles, адреси, контакти
-  й координати сценаріїв — **DEMO_SYNTHETIC**, а не відомості про реальних осіб/машини.
+- **CONFIRMED** — direct owner requirements, including the clarifications below.
+- **PROPOSED** — a concrete engineering approach; it may be refined in an ADR.
+- **OPEN** — undefined business meaning; never turn it into an automatic rule.
+- All names, dimensions, payloads, quantities, miles, addresses, contacts and coordinates of
+  the scenarios below are **DEMO_SYNTHETIC**, not information about real people or vehicles.
 
-«Окремі бази» реалізувати як окремі розділи/довідники в одній PostgreSQL БД,
-зі спільними ідентифікаторами та FK. Фізично окремі databases не потрібні.
-`partial-freight-tms` і `tms_demo` не перейменовувати. Наявний функціонал і записи
-зберегти; changes — additive, без reset або безумовного overwrite.
+"Separate databases" are implemented as separate sections / directories in one PostgreSQL
+database with shared identifiers and foreign keys. Physically separate databases are not
+needed. `partial-freight-tms` and `tms_demo` keep their names. Existing features and records
+are preserved; changes are additive, without reset or unconditional overwrite.
 
-## 1. Вихідний стан, перевірений за кодом
+## 1. Starting point, checked against the code
 
-| Уже є в коді | Чого цей код ще не доводить |
+| Already in the code (2026-12-16) | What that code did not yet prove |
 |---|---|
-| `parties` із BROKER/CARRIER/SHIPPER/RECEIVER та іншими ролями | Окремі робочі екрани брокерів і керієрів, їхні контакти/оцінки |
-| `drivers`, `vehicles`, ownership COMPANY/CONTRACTED, carrier link | Поточні екіпажі, true team, історія призначень, операційні статуси |
-| `locations`, CITY/FACILITY, адреса, timezone, coordinates | Профілі shipper/receiver sites, склади/cross-docks, custody/stock |
-| Equipment profiles, usable measures, payload, nominal/GVWR/GCWR | Верифіковані capacities конкретних units або правила dispatch |
-| Shipments, multi-PU/DEL stops, cargo lines, appointment revisions | HU, local tasks, receiving, inventory, trips, allocation, POD |
-| Mapbox UI, geocoding, tracking simulators | Дорожній/truck-safe маршрут, реальні miles/GPS/ETA/HOS |
-| Admin/Dispatcher/Read-only, membership facilities | Повне покриття permissions майбутніх складських сутностей |
-| Локальний importer dry-run | Staging/review/commit або дозвіл переносити raw у hosted DB |
+| `parties` with BROKER / CARRIER / SHIPPER / RECEIVER and other roles | Separate broker and carrier screens, their contacts and assessments |
+| `drivers`, `vehicles`, ownership COMPANY / CONTRACTED, carrier link | Current crews, true teams, assignment history, operational statuses |
+| `locations`, CITY / FACILITY, address, timezone, coordinates | Shipper / receiver site profiles, warehouses / cross-docks, custody / stock |
+| Equipment profiles, usable measures, payload, nominal / GVWR / GCWR | Verified capacities of specific units or dispatch rules |
+| Shipments, multi-PU / DEL stops, cargo lines, appointment revisions | HUs, local tasks, receiving, inventory, trips with allocations, POD |
+| Mapbox UI, geocoding, tracking simulators | Real miles / GPS / ETA / HOS |
+| Admin / Dispatcher / Read-only, membership facilities | Full permission coverage of future warehouse entities |
+| Local importer dry run | Staging / review / commit or permission to move raw data to the hosted DB |
 
-У репозиторії є Alembic до `0008_tracking`. Поточну revision локальної/hosted БД
-для реалізації перевірити окремо, без друку connection URL. Старі результати
-`0002_references` у README/status не є доказом актуального стану інсталяції.
+At planning time the repository head was migration `0008_tracking` on one branch and
+`0012_confirmations` on `main`. The revision of a local / hosted database must be checked
+separately, without printing the connection URL. Old `0002_references` results in README /
+status are no proof of the state of an installation.
 
-Перед розширенням явно розглянути незавершені Phase 1 gates. Наявність коду
-Phase 2/3 не дозволяє пропустити resource/RBAC/migration integrity.
+Before extending, review the open Phase 1 gates explicitly. Phase 2 / 3 code does not allow
+skipping resource / RBAC / migration integrity.
 
-## 2. Підтверджені вимоги та тлумачення
+## 2. Confirmed requirements and interpretation
 
-1. Близько десяти різних водіїв, машин і грузів; конкретний fixture manifest — §12.
-2. Водій не зобов'язаний мати машину. Машина може бути без водія або мати true
-   team із двох різних водіїв. Поточне призначення видно з обох карток.
-3. Видимі ремонти/активність/рух машин; відпочинок/простій/рух водіїв.
-4. Окремі Company Fleet (дві вкладки), Carriers, Brokers, Facilities,
-   Warehouses & Cross-docks; contacts у відповідних картках.
-5. Для вибору вантажного транспорту важливі **корисний cargo space та payload**.
-   Вага самої машини, exterior/nominal length не є cargo capacity.
-6. Вантажі: local/long miles, direct/partial, 2 PU → 1 DEL, 1 PU → 2 DEL,
-   company fleet або передані вигаданому carrier; warehouse сценарій окремий.
-7. Вигадані назви/адреси дозволені для demo; точки мають відображатися на карті.
-8. Можна брати процесні ідеї з Excel; raw values/контакти не стають public fixtures.
-9. **POC only** = робота через визначену контактну особу (Point of contact only).
-   Це не PO/POD-only і не автоматичне «лише email».
-10. **No border areas** = водій не їздить до міст поблизу кордонів, наприклад
-    **El Paso та Laredo**. Це не позначка імміграційного статусу й не лише
-    заборона міжнародного перетину. Не забороняти весь Texas за цим тегом.
-11. Два телефони одного водія: основний і запасний; схема має підтримувати й більше.
+1. About ten different drivers, vehicles and loads; the concrete fixture manifest is §12.
+2. A driver does not have to have a vehicle. A vehicle may have no driver or a true team of
+   two different drivers. The current assignment is visible from both cards.
+3. Repairs / activity / movement of vehicles; rest / idle / driving of drivers are visible.
+4. Separate Company Fleet (two tabs), Carriers, Brokers, Facilities and Warehouses &
+   Cross-docks; contacts in the relevant cards.
+5. Choosing a cargo vehicle depends on **usable cargo space and payload**. The vehicle's own
+   weight and its exterior / nominal length are not cargo capacity.
+6. Loads: local / long miles, direct / partial, 2 PU → 1 DEL, 1 PU → 2 DEL, company fleet or
+   handed to a fictional carrier; a warehouse scenario separately.
+7. Fictional names / addresses are allowed for the demo; points must appear on the map.
+8. Process ideas may come from Excel; raw values / contacts never become public fixtures.
+9. **POC only** = work through a designated contact person (*Point of contact only*). It is not
+   PO / POD-only and not an automatic "email only".
+10. **No border areas** = the driver does not go to cities near the borders, for example
+    **El Paso and Laredo**. It is not an immigration-status flag and not only a ban on crossing
+    the border. Do not ban the whole of Texas because of this tag.
+11. Two phones for one driver, primary and backup; the schema supports more.
 
-## 3. Навігація та межі довідників
+## 3. Navigation and directory boundaries
 
-| Розділ UI (English) | Вміст | Зв'язки |
+| UI section | Contents | Relations |
 |---|---|---|
-| Company Fleet → Trucks | COMPANY vehicles; filter service/movement/assigned crew | Cargo space, payload, equipment, поточний crew, history |
-| Company Fleet → Drivers | COMPANY drivers; filter duty/availability/assigned truck | Phones, skills, credentials, operating preferences, history |
-| Carriers | Parties з роллю CARRIER | Contacts, contracted vehicles/drivers, assignments |
-| Brokers | Parties з роллю BROKER | Contacts, communication preferences, review tags, shipment refs |
-| Facilities | Фізичні shipper/receiver sites | Party/operator, address, map, rules, shipping/receiving contacts |
-| Warehouses & Cross-docks | Storage/cross-dock sites; tabs All/Warehouses/Cross-docks | Ownership, fees, contacts, service review, map |
-| Settings → Equipment Profiles | Шаблони cargo measures/features | Copy явно, без перезапису конкретних vehicles |
-| Settings → Other Parties / Locations | Сумісність із рештою старих довідників | CITY/UNRESOLVED та parties інших ролей не губляться |
+| Company Fleet → Trucks | COMPANY vehicles; filters service / movement / assigned crew | Cargo space, payload, equipment, current crew, history |
+| Company Fleet → Drivers | COMPANY drivers; filters duty / availability / assigned truck | Phones, skills, credentials, operating preferences, history |
+| Carriers | Parties with the CARRIER role | Contacts, contracted vehicles / drivers, assignments |
+| Brokers | Parties with the BROKER role | Contacts, communication preferences, review tags, shipment refs |
+| Facilities | Physical shipper / receiver sites | Operator, address, map, rules, shipping / receiving contacts |
+| Warehouses & Cross-docks | Storage / cross-dock sites | Ownership, fees, contacts, service review, map |
+| Settings → Equipment Profiles | Templates of cargo measures / features | Copied explicitly, never overwriting specific vehicles |
+| Settings → all records | Compatibility with the original directories | CITY / UNRESOLVED locations and parties of other roles are not lost |
 
-Одна компанія може одночасно бути BROKER і CARRIER: один `party_id`, дві role
-views. Не копіювати party через зміну розділу. Один site може бути одночасно
-SHIPPER, RECEIVER, WAREHOUSE, CROSS_DOCK: один `location_id`, capabilities/roles.
-Carrier office не є facility автоматично; company-owned warehouse не є company truck.
+One company may be both BROKER and CARRIER: one `party_id`, two role views. Never copy a party
+when moving between sections. One site may be SHIPPER, RECEIVER, WAREHOUSE and CROSS_DOCK at
+once: one `location_id` with capabilities. A carrier office is not automatically a facility; a
+company-owned warehouse is not a company truck.
 
-Company screens за замовчуванням показують COMPANY. Contracted resources — у
-carrier detail та optional `All resources` view з явним ownership, без дублів.
-Старі URL/API зберегти або дати сумісний redirect; не видаляти записи й endpoint
-лише через нове меню. Planned modules можна згорнути, але не вдавати готовими.
+Company screens show COMPANY by default. Contracted resources appear in the carrier detail and
+in an optional "All resources" view with explicit ownership, without duplicates. Old URLs / APIs
+stay or redirect compatibly; records and endpoints are not removed because of the new menu.
+Planned modules may be collapsed but are never presented as finished.
 
-## 4. Пропонована модель даних
+## 4. Data model
 
-Нижче — логічні назви, не вже створені таблиці. Остаточні назви затвердити у
-міграційному зрізі. Усі tenant-owned rows мають organization_id; composite FK
-перевіряють однакову organization. Mutable roots — version, created/updated UTC.
+The plan proposed the logical entities below; the implemented tables are listed in ADR 0018
+and the [data dictionary](data-dictionary.md) (for example one `site_profiles` table instead of
+separate facility / warehouse profiles, and one `contact_links` / `entity_traits` table with
+typed nullable foreign keys instead of one table per owner). All tenant-owned rows have
+`organization_id`; composite foreign keys enforce the same organization. Mutable roots have a
+version and created / updated UTC.
 
-| Сутність/розширення | Ключові дані та правила |
+| Entity / extension | Key data and rules |
 |---|---|
-| `parties` | Зберегти identity/roles; додати role-specific profiles за потреби |
-| `facility_profiles` | location_id unique, site roles, operator_party_id nullable, shipping/receiving hours, appointment/contact rules |
-| `warehouse_profiles` | location_id unique, WAREHOUSE/CROSS_DOCK/BOTH, ownership, fee mode; не inventory |
-| `contact_people` | display_name, role/title, preferred channel, active, notes; необов'язкова персональна назва (Dispatch desk) |
-| `contact_methods` | contact_id, PHONE/EMAIL/TELEGRAM/WHATSAPP/OTHER, value, extension, label PRIMARY/BACKUP/OTHER, priority, active |
-| `party_contacts`, `location_contacts`, `driver_contacts` | Типізовані same-org FK; purpose, primary_for_purpose, is_designated_poc |
-| `feature_definitions` | stable code, entity scope, label, value type, allowed values, active, sort order; версія каталогу |
-| `vehicle_features` | vehicle_id + definition_id unique, presence nullable, quantity nullable, note/source/date |
-| `driver_traits`, `party_tags`, `location_tags` | Typed values, author/date/source, review note; не довільний JSON без validation |
-| `driver_credentials` | credential type, status, expiry nullable, verification metadata; чутливі права окремо |
-| `driver_area_preferences` | region kind CITY/STATE/AREA, canonical ID/name/state, ALLOW/PREFER/AVOID, strength, notes |
-| `resource_status_events` | Типізований target vehicle або driver (XOR), status axis, value, effective_at, recorded_at, actor, reason, source |
-| `crew_assignments` | vehicle_id, SOLO/TRUE_TEAM, planned interval окремо від actual interval, state, version, source |
-| `crew_assignment_members` | assignment_id, driver_id, slot PRIMARY/SECONDARY; два distinct drivers лише для team |
-| `vehicle_couplings` | tractor_id + trailer_id, valid interval, state/version; optional extension для 52-ft scenario |
-| `shipment_carrier_assignments` | shipment_id, COMPANY/EXTERNAL_CARRIER, carrier_id, assignment state, revision, notes |
-| `shipment_requirements` | Cargo/equipment/site/driver service requirements; confirmed vs unknown, snapshots later |
-| `demo_scenario_manifest` | scenario_version, synthetic IDs, clock anchor, seed results, provenance; без raw source data |
+| `parties` | Keep identity / roles; add role-specific profiles where needed |
+| facility profile | unique location, site roles, nullable operator party, shipping / receiving hours, appointment / contact rules |
+| warehouse profile | unique location, WAREHOUSE / CROSS_DOCK / BOTH, ownership, fee mode; not inventory |
+| `contact_people` | display name, role / title, preferred channel, active, notes; an impersonal name (Dispatch desk) is fine |
+| `contact_methods` | PHONE / EMAIL / TELEGRAM / WHATSAPP / OTHER, value, extension, label PRIMARY / BACKUP / OTHER, priority, active |
+| party / location / driver contact links | typed same-org foreign keys; purpose, primary for purpose, designated POC |
+| `feature_definitions` | stable code, entity scope, label, value type, allowed values, active, sort order; a catalog version |
+| vehicle features | one row per vehicle and definition: nullable presence, nullable quantity, note / source / date |
+| driver traits, party tags, location tags | typed values, author / date / source, review note; never unvalidated free JSON |
+| `driver_credentials` | credential type, status, nullable expiry, verification metadata; sensitive rights separate |
+| `driver_area_preferences` | region kind CITY / STATE, canonical name / state, ALLOW / PREFER / AVOID, notes |
+| `resource_status_events` | typed target vehicle XOR driver, status axis, value, effective at, recorded at, actor, reason, source |
+| `crew_assignments` | vehicle, SOLO / TRUE_TEAM, planned interval separate from the actual interval, state, version, source |
+| `crew_assignment_members` | driver, slot PRIMARY / SECONDARY; two distinct drivers only for a team |
+| `vehicle_couplings` | tractor + trailer, valid interval, state / version; extension for the 52-ft scenario |
+| `shipment_carrier_assignments` | COMPANY / EXTERNAL_CARRIER, carrier, assignment state, revision, notes |
+| `shipment_requirements` | cargo / equipment / site / driver service requirements; confirmed vs unknown |
+| demo scenario manifest | scenario version, synthetic IDs, clock anchor, seed results, provenance; no raw source data |
 
-Не зберігати незалежно `driver.current_vehicle_id` і `vehicle.current_driver_id`
-як два джерела істини. Обидва API fields — проєкція одного active assignment.
-Crew membership не є assignment конкретного вантажу, транспортним рейсом або
-доказом pickup. Driver не дорівнює auth user; login для кожного demo driver не потрібен.
+Never store `driver.current_vehicle_id` and `vehicle.current_driver_id` independently as two
+sources of truth. Both API fields are a projection of one active assignment. Crew membership is
+not the assignment of a specific load, a transport trip or proof of pickup. A driver is not an
+auth user; demo drivers need no logins.
 
-Для tags/contacts не використовувати неперевірений `entity_type + entity_id`
-без FK. Для status events допустимі два nullable FK з CHECK «рівно один target».
-Архівування — deactivate; історичні зв'язки RESTRICT, без cascade operational history.
+Do not use an unchecked `entity_type + entity_id` without foreign keys for tags / contacts. Status
+events may use two nullable foreign keys with an "exactly one target" CHECK. Archiving is
+deactivation; historical links are RESTRICT, no cascade of operational history.
 
-## 5. Trucks: cargo space, payload та оснащення
+## 5. Trucks: cargo space, payload and equipment
 
-### 5.1 Поля картки
+### 5.1 Card fields
 
-- Unit code/name, category, ownership, carrier (для contracted), active, notes.
+- Unit code / name, category, ownership, carrier (for contracted), active, notes.
 - **Usable cargo length × width × height (in)**, **payload capacity (lb)**.
-- Optional: door opening width/height, wheel-well clearance, usable floor spots,
-  source/review date, measurement confidence. Показувати units біля кожного поля.
-- Unknown — null/«Unknown», не 0. Відомі dimensions/payload > 0.
-- Existing `nominal_length_in`, `gvwr_lb`, `gcwr_lb` зберегти для сумісності;
-  прибрати з основної форми/таблиці capacity цього зрізу. Не виводити з них payload.
-- Номінальні 52 ft не задають usable length. Cargo dimensions належать trailer,
-  якщо power unit — tractor. Tractor не отримує дубльовану місткість trailer.
-- Bulkhead, wheel wells або upfit можуть зменшувати usable space; не робити
-  автоматичних віднімань без підтверджених вимірів. Catalog ≠ UNIT_CONFIRMED.
+- Optional: door opening width / height, wheel-well clearance, usable floor spots, source /
+  review date, measurement confidence. Units are shown next to every field.
+- Unknown is null / "Unknown", never 0. Known dimensions / payload are > 0.
+- Existing `nominal_length_in`, `gvwr_lb`, `gcwr_lb` are kept for compatibility but removed from
+  the main capacity form / table. Payload is never derived from them.
+- A nominal 52 ft does not set the usable length. Cargo dimensions belong to the trailer when
+  the power unit is a tractor. A tractor never gets a duplicate of the trailer's capacity.
+- A bulkhead, wheel wells or upfit may reduce usable space; no automatic subtraction without
+  confirmed measurements. Catalog ≠ UNIT_CONFIRMED.
 
-### 5.2 Каталог оснащення (усі вимоги власниці)
+### 5.2 Equipment catalog (all owner requirements)
 
-| Code | UI label | Значення |
+| Code | UI label | Values |
 |---|---|---|
 | PALLET_JACK | Pallet jack | Yes / No / Unknown; optional count |
-| LIFTGATE | Liftgate | Yes / No / Unknown; capacity lb optional |
-| RAMPS | Ramps | Yes / No / Unknown; count/capacity optional |
-| TRUE_DOCK_HIGH | True dock high | Yes / No / Unknown; dock height in optional, не виводити з vehicle category |
+| LIFTGATE | Liftgate | Yes / No / Unknown; optional capacity lb |
+| RAMPS | Ramps | Yes / No / Unknown; optional count / capacity |
+| TRUE_DOCK_HIGH | True dock high | Yes / No / Unknown; optional deck height in; never derived from the vehicle category |
 | STRAPS | Straps | Presence + quantity |
 | BLANKETS | Blankets | Presence + quantity |
-| ELD | ELD equipped | Yes / No / Unknown; це оснащення, не підтвердження legal applicability |
-| BODY_SIDES | Body sides | HARD / SOFT / OTHER / UNKNOWN; не дві суперечливі галочки |
-| SIDE_DOOR | Side door | Yes / No / Unknown; opening dimensions optional |
-| REEFER | Reefer | Yes / No / Unknown; temperature range optional, не доказ cold-chain execution |
-| BULKHEAD | Bulkhead | Yes / No / Unknown; removable/movable optional |
+| ELD | ELD equipped | Yes / No / Unknown; equipment, not proof of legal applicability |
+| BODY_SIDES | Body sides | HARD / SOFT / OTHER / UNKNOWN; not two contradictory checkboxes |
+| SIDE_DOOR | Side door | Yes / No / Unknown; optional opening dimensions |
+| REEFER | Reefer | Yes / No / Unknown; optional temperature range; not proof of cold-chain execution |
+| BULKHEAD | Bulkhead | Yes / No / Unknown; optional removable / movable |
 
-UI може виглядати як checklist, але має окремо підтримувати unknown. Відсутня
-галочка не повинна мовчки означати перевірене «немає». `No → quantity=0`,
-`Unknown → quantity=null`; `Yes` дозволяє невідому quantity або ціле число ≥1.
-При `quantity>0` presence має бути Yes. Стрепи й blankets — окремі counts.
-Features profile копіюються лише явною дією; evidence не стає UNIT_CONFIRMED.
+The UI may look like a checklist but must support unknown separately. A missing tick must never
+silently mean a verified "no". `No → quantity = 0`, `Unknown → quantity = null`; `Yes` allows an
+unknown quantity or an integer ≥ 1. With `quantity > 0` presence must be Yes. Straps and
+blankets are separate counts. Profile features are copied only by an explicit action; evidence
+never becomes UNIT_CONFIRMED.
 
-## 6. Drivers: можливості, документи, preferences
+## 6. Drivers: capabilities, documents, preferences
 
-### 6.1 Структура картки
+### 6.1 Card structure
 
-Name/demo code; COMPANY/CONTRACTED + carrier; active; primary/backup phones;
-current truck/crew; duty/availability; notes; allowed/preferred/avoided areas;
-skills; credentials; tracking assessment. Водій без машини — нормальний запис.
+Name / demo code; COMPANY / CONTRACTED + carrier; active; primary / backup phones; current truck /
+crew; duty / availability; notes; allowed / preferred / avoided areas; skills; credentials;
+tracking assessment. A driver without a vehicle is a normal record.
 
-| Вимога власниці | Proposed English field/label | Представлення |
+| Owner requirement | English field / label | Representation |
 |---|---|---|
-| PPE | PPE available | Yes/No/Unknown + items: vest, safety shoes, hard hat, gloves тощо |
-| Hazmat certificate | Hazmat credential | NOT_RECORDED / PENDING_REVIEW / VERIFIED / EXPIRED / NOT_HELD; type/source/expiry |
-| TWIC card | TWIC card | Та сама модель credential; expiry nullable |
-| Citizen / green card / work authorization / not legal | Work authorization record | Restricted structured record: US_CITIZEN / PERMANENT_RESIDENT / WORK_AUTHORIZED / NOT_AUTHORIZED / UNKNOWN; evidence status окремо |
-| No borders | Avoid border areas | List city/area, зокрема El Paso, TX / Laredo, TX; preference не виводиться з work authorization |
-| Local | Local preferred / Local only | scope LOCAL + strength PREFERRED/REQUIRED, radius/miles nullable |
-| Only long miles | Long haul only | scope LONG_HAUL + strength REQUIRED; minimum trip miles nullable |
-| No English | English communication | NONE / LIMITED / WORKING / UNKNOWN; self-reported/reviewed source |
+| PPE | PPE available | Yes / No / Unknown + items: vest, safety shoes, hard hat, gloves, etc. |
+| Hazmat certificate | Hazmat credential | NOT_RECORDED / PENDING_REVIEW / VERIFIED / EXPIRED / NOT_HELD; type / source / expiry |
+| TWIC card | TWIC card | The same credential model; nullable expiry |
+| Citizen / green card / work authorization / not legal | Work authorization record | Restricted structured record: US_CITIZEN / PERMANENT_RESIDENT / WORK_AUTHORIZED / NOT_AUTHORIZED / UNKNOWN; evidence status separately |
+| No borders | Avoid border areas | List of cities / areas, including El Paso, TX / Laredo, TX; never derived from work authorization |
+| Local | Local preferred / Local only | scope LOCAL + strength PREFERRED / REQUIRED, nullable radius / miles |
+| Only long miles | Long haul only | scope LONG_HAUL + strength REQUIRED; nullable minimum trip miles |
+| No English | English communication | NONE / LIMITED / WORKING / UNKNOWN; self-reported / reviewed source |
 | Good tracking / bad tracking | Tracking reliability | GOOD / NEEDS_ATTENTION / UNKNOWN + dated note |
-| Strong solo | Strong solo experience | Reviewed operating skill; не множник допустимих driving hours |
-| True team | Team capable | Capability; active crew TRUE_TEAM вимагає двох конкретних drivers |
-| Зони/штати | Operating areas | Structured state/city preferences + free notes |
+| Strong solo | Strong solo experience | Reviewed operating skill; not a multiplier of allowed driving hours |
+| True team | Team capable | Capability; an active TRUE_TEAM crew requires two specific drivers |
+| Zones / states | Operating areas | Structured state / city preferences + free notes |
 
-**PROPOSED обробка чутливих полів:** «not legal» зберегти за змістом як
-`NOT_AUTHORIZED` лише при явному введенні, з позначенням джерела/неперевіреності;
-не робити автоматичний висновок про людину з громадянства, мови, адреси або тегів.
-Це записи demo, не перевірка правового статусу або відповідності регуляціям.
-Work authorization / document details — Admin-only за замовчуванням; Dispatcher
-бачить релевантні service capabilities без документальних ідентифікаторів.
-Справжні скани/номери документів не потрібні для synthetic demo.
+**Sensitive fields:** "not legal" is stored as `NOT_AUTHORIZED` only when entered explicitly,
+marked with its source / unverified state; never infer anything about a person from citizenship,
+language, address or tags. These are demo records, not a check of legal status or regulatory
+compliance. Work authorization / document details are Admin-only by default; a Dispatcher sees
+the relevant service capabilities without document identifiers. Real scans / document numbers
+are not needed for the synthetic demo.
 
-Hazmat certificate, endorsement, training і допуск конкретного перевезення не
-ототожнювати. До спеціального модуля hazmat shipment не отримує automated approval
-через одну галочку. TWIC/PPE/escort — окремі поля, а не взаємозамінні дозволи.
+A hazmat certificate, endorsement, training and approval of a specific move are not the same.
+Until a dedicated module exists a hazmat shipment gets no automated approval from one checkbox.
+TWIC / PPE / escort are separate fields, not interchangeable permissions.
 
-Невизначені radius/local threshold/long-mile threshold залишити null. Дозволити
-налаштувати їх для demo явно; не приписувати власниці числа. Конфлікт LOCAL_ONLY
-та LONG_HAUL_ONLY відхиляти або вимагати уточнення до активації набору preferences.
+Undefined radius / local threshold / long-mile threshold stay null. They may be configured for
+the demo explicitly; never attribute numbers to the owner. A LOCAL_ONLY and LONG_HAUL_ONLY
+conflict is rejected or requires clarification before the preferences are activated.
 
-No border areas застосовувати до canonical cities/area rules. У demo позначити
-Laredo/El Paso явно. Dallas/Houston не блокувати лише через TX. Відсутність
-дорожнього маршруту означає `transit through avoided area: UNKNOWN`, не «перевірено».
-Радіус від кордону та проїзд транзитом — OPEN до окремого правила; не вигадувати геозону.
+No border areas applies to canonical city / area rules. The demo marks Laredo / El Paso
+explicitly. Dallas / Houston are not blocked just because of TX. Without a road route the result
+is `transit through avoided area: UNKNOWN`, not "checked". A radius from the border and transit
+remain OPEN until a separate rule exists; no invented geofence.
 
-## 7. Статуси й призначення: незалежні виміри
+## 7. Statuses and assignments: independent dimensions
 
 ### 7.1 Vehicles
 
-- `active` — існує в робочому довіднику / archived.
+- `active` — exists in the working directory / archived.
 - `service_status`: AVAILABLE / MAINTENANCE / OUT_OF_SERVICE / UNKNOWN.
 - `movement_status`: PARKED / IN_TRANSIT / AT_STOP / UNKNOWN.
-- Assignment: UNASSIGNED / SOLO / TRUE_TEAM, з calculated current drivers.
-- Optional `available_from`, status reason, location/time/source/freshness.
+- Assignment: UNASSIGNED / SOLO / TRUE_TEAM with calculated current drivers.
+- Optional `available_from`, status reason, location / time / source / freshness.
 
-«Активна» не означає «вільна». Машина може бути active, IN_TRANSIT і зайнятою.
-Maintenance не стирає crew, але блокує нове підтверджене використання; якщо
-ремонт зафіксовано під час активної роботи, створювати видимий conflict, не
-переписувати факт руху або freight status. Поточна location не змінюється від
-редагування planned stops.
+"Active" does not mean "free". A vehicle may be active, IN_TRANSIT and busy. Maintenance does not
+erase the crew but blocks new confirmed use; if a repair is recorded during active work, show a
+visible conflict rather than rewriting the movement fact or freight status. Editing planned stops
+does not change the current location.
 
 ### 7.2 Drivers
 
-- `active` — робочий запис / archived.
+- `active` — working record / archived.
 - `duty_status`: RESTING / IDLE / DRIVING / ON_DUTY_NOT_DRIVING / UNKNOWN.
-- `availability`: AVAILABLE / UNAVAILABLE / UNKNOWN; `available_from` nullable.
-- Assignment: current vehicle/crew + future assignment окремо.
-- «В дорозі» як перебування з crew і `DRIVING` як фактичне керування — різні
-  значення: у team один driver може DRIVING, другий RESTING на тій самій машині.
-- RESTING сам по собі не означає підтверджений HOS reset; не обчислювати legal clocks.
+- `availability`: AVAILABLE / UNAVAILABLE / UNKNOWN; nullable `available_from`.
+- Assignment: current vehicle / crew and future assignments separately.
+- "On the road" as being with a crew and `DRIVING` as actually driving are different: in a team
+  one driver may be DRIVING and the other RESTING on the same vehicle.
+- RESTING alone does not mean a confirmed HOS reset; legal clocks are not computed.
 
-### 7.3 Assignment commands та integrity
+### 7.3 Assignment commands and integrity
 
-1. `Plan assignment` створює майбутнє призначення без actual start/status events.
-2. `Activate assignment` — окрема ручна дія з effective time; не pickup/dispatch.
-3. `Reassign` закриває старий actual interval і відкриває новий атомарно, з reason.
-4. `End assignment` звільняє зв'язок, не видаляє history, не змінює cargo custody.
-5. SOLO має одного driver, TRUE_TEAM — рівно двох distinct drivers при activation;
-   draft може бути неповним із blocker. Driver може бути unassigned.
-6. Один driver не має overlapping committed assignments; один vehicle не має
-   overlapping crew groups. Два drivers **в одній** team group — дозволено.
-7. Primary/secondary — crew slots, не твердження, хто зараз за кермом.
-8. Future reservation і current assignment відображати окремо; null end — відкритий
-   interval, half-open `[start, end)`, adjacent intervals дозволені.
-9. PostgreSQL exclusion constraints для resource intervals (або доведене
-   transactional locking рішення), sorted row locks, idempotency + optimistic
-   version. Якщо потрібен `btree_gist`, перевірити доступність локально/hosted;
-   fallback має пройти той самий concurrent test, не покладатися на UI.
-10. Деактивація assigned resource потребує завершення/reassignment або явного
-    conflict handling; жодного непомітного розриву зв'язку.
-11. COMPANY↔CONTRACTED cross-owner crew за замовчуванням не підтверджувати без
-    явного operational agreement; як саме дозволяти такі винятки — OPEN.
-12. Current truck/driver detail читає ту саму проєкцію; жодних ручних двосторонніх
-    синхронізацій двох FK. Current status має as-of і source MANUAL/DEMO_SYNTHETIC.
+1. `Plan assignment` creates a future assignment without actual start / status events.
+2. `Activate assignment` is a separate manual action with an effective time; not a pickup /
+   dispatch.
+3. `Reassign` closes the old actual interval and opens a new one atomically, with a reason.
+4. `End assignment` releases the link without deleting history or changing cargo custody.
+5. SOLO has one driver, TRUE_TEAM exactly two distinct drivers at activation; a draft may be
+   incomplete with a blocker. A driver may be unassigned.
+6. One driver has no overlapping committed assignments; one vehicle has no overlapping crew
+   groups. Two drivers **in one** team group are allowed.
+7. Primary / secondary are crew slots, not a statement of who is driving now.
+8. Future reservations and the current assignment are shown separately; a null end is an open
+   interval, half-open `[start, end)`; adjacent intervals are allowed.
+9. PostgreSQL exclusion constraints for resource intervals (or a proven transactional locking
+   solution), sorted row locks, idempotency + optimistic versions. If `btree_gist` is needed,
+   check its availability locally and on the hosted database; a fallback must pass the same
+   concurrent test and never rely on the UI.
+10. Deactivating an assigned resource requires ending / reassigning first or explicit conflict
+    handling; no silent breaking of the link.
+11. A COMPANY ↔ CONTRACTED cross-owner crew is not confirmed by default without an explicit
+    operational agreement; how to allow such exceptions is OPEN.
+12. The current truck / driver detail reads the same projection; no manual two-way
+    synchronization of two foreign keys. The current status has an as-of and a source
+    MANUAL / DEMO_SYNTHETIC.
 
-Перший зріз дозволяє вводити synthetic/manual resource status без shipment event.
-Після появи execution module actual status transitions підключити до його подій
-з provenance. До того не показувати «shipment delivered» через зміну driver status.
+The first slice allows entering synthetic / manual resource statuses without shipment events.
+When the execution module exists, actual status transitions connect to its events with
+provenance. Until then a driver status change never shows "shipment delivered".
 
-## 8. Brokers, carriers, facilities, warehouses/cross-docks
+## 8. Brokers, carriers, facilities, warehouses / cross-docks
 
 ### 8.1 Brokers
 
-Identity, company name, active, contacts, optional synthetic account/reference,
-service notes, preferred communication, review state й tags. Відсутні реальні
-MC/DOT numbers не вигадувати як перевірені; для demo достатньо internal IDs.
+Identity, company name, active, contacts, an optional synthetic account / reference, service
+notes, preferred communication, review state and tags. Missing real MC / DOT numbers are never
+invented as verified; internal IDs are enough for the demo.
 
-| Запит власниці | Code / UI label | Правило |
+| Owner request | Code / UI label | Rule |
 |---|---|---|
-| Good rate | GOOD_RATES / Good rates | Subjective reviewed tag; не автоматична ставка |
+| Good rate | GOOD_RATES / Good rates | Subjective reviewed tag; not an automatic rate |
 | Good broker | GOOD_BROKER / Good broker | Dated internal assessment |
-| Only emails | EMAIL_ONLY / Email only | Preferred/required channel, contact email потрібний для complete profile |
-| Only calls | CALLS_ONLY / Calls only | Phone contact потрібний; повідомлення/дзвінки не автоматизуються |
-| No replies | NO_REPLIES / Often unresponsive | Review note/date, не технічний delivery status |
-| Only TG–WhatsApp | MESSAGING_ONLY / Telegram / WhatsApp only | Allowed channels set, contact handles |
+| Only emails | EMAIL_ONLY / Email only | Preferred / required channel; a contact e-mail is needed for a complete profile |
+| Only calls | CALLS_ONLY / Calls only | A phone contact is needed; messages / calls are not automated |
+| No replies | NO_REPLIES / Often unresponsive | Review note / date, not a technical delivery status |
+| Only TG–WhatsApp | MESSAGING_ONLY / Telegram / WhatsApp only | Allowed channel set, contact handles |
 | Be careful | CAUTION / Be careful | Visible caution + reason |
-| Not approved | approval_status=NOT_APPROVED | Окреме workflow поле, поряд PENDING/APPROVED/UNKNOWN |
-| Scammer | SUSPECTED_SCAM / Suspected scam | Неперевірена внутрішня оцінка, reason/source/date; не твердження про реальну компанію |
-| No extra | NO_EXTRA_PAY / No extra pay | Commercial preference/note; не автоматична відмова в expense/revenue |
-| Double brokers | DOUBLE_BROKERING_CONCERN / Double-brokering concern | Review flag з evidence note; не автоматичний юридичний висновок |
-| Tracking must | TRACKING_REQUIRED / Tracking required | Shipment service requirement; simulator не задовольняє real tracking |
-| Highway only | HIGHWAY_ONLY / Highway onboarding only | Вимога до onboarding channel, не road type і не інтеграція |
-| DAT | DAT / DAT | Platform/source tag, без API/логіну |
-| Selectus | SELECTUS / Selectus | Platform/source tag, без API/логіну |
+| Not approved | approval_status = NOT_APPROVED | A separate workflow field next to PENDING / APPROVED / UNKNOWN |
+| Scammer | SUSPECTED_SCAM / Suspected scam | Unverified internal assessment with reason / source / date; not a statement about a real company |
+| No extra | NO_EXTRA_PAY / No extra pay | Commercial preference / note; not an automatic refusal of expense / revenue |
+| Double brokers | DOUBLE_BROKERING_CONCERN / Double-brokering concern | Review flag with an evidence note; not an automatic legal conclusion |
+| Tracking must | TRACKING_REQUIRED / Tracking required | Shipment service requirement; the simulator does not satisfy real tracking |
+| Highway only | HIGHWAY_ONLY / Highway onboarding only | A requirement on the onboarding channel, not a road type or an integration |
+| DAT | DAT / DAT | Platform / source tag, no API / login |
+| Selectus | SELECTUS / Selectus | Platform / source tag, no API / login |
 
-Exclusive channels моделювати одним набором `allowed_channels` + strictness,
-щоб Email only і Calls only не були одночасно активними суперечливими flags.
-Approval status і reputation tags окремі. **PROPOSED**: NOT_APPROVED/explicit
-DO_NOT_USE блокує нове operational approval; CAUTION/GOOD_RATES — warning/filter.
-Право поставити DO_NOT_USE, reason та override policy — Admin; історію зберегти.
-Не блокувати старі записи або можливість створити incomplete draft.
+Exclusive channels are modelled as one `allowed_channels` set + strictness, so Email only and
+Calls only can never be active as contradictory flags at the same time. Approval status and
+reputation tags are separate. NOT_APPROVED / explicit DO_NOT_USE blocks new operational approval;
+CAUTION / GOOD_RATES are warnings / filters. Setting DO_NOT_USE, its reason and the override policy
+belong to the Admin; the history is kept. Old records and incomplete drafts are not blocked.
 
 ### 8.2 Carriers
 
-Окремий directory CARRIER з company name, active, contacts Dispatch/After-hours,
-approval state, service areas/notes, contracted drivers/vehicles, internal
-service review. Broker/platform/phone не є carrier assignment автоматично.
+A separate CARRIER directory with company name, active, Dispatch / After-hours contacts, approval
+state, service areas / notes, contracted drivers / vehicles and an internal service review. A
+broker / platform / phone is never automatically a carrier assignment.
 
-Переданий carrier shipment зберігає власні stops/cargo/booking broker. Carrier
-можна вибрати без відомих external driver/truck; ці поля залишаються null, UI
-показує «Carrier assigned; resource details pending». UNKNOWN capacity не стає
-підтвердженою після вибору carrier. Ресурси одного carrier не можна приписати іншому.
+A shipment handed to a carrier keeps its own stops / cargo / booking broker. A carrier may be
+chosen without known external driver / truck; those fields stay null and the UI shows "Carrier
+assigned; resource details pending". UNKNOWN capacity does not become confirmed when a carrier is
+chosen. Resources of one carrier can never be assigned to another.
 
 ### 8.3 Facilities (shipper / receiver sites)
 
-Site name, roles SHIPPER/RECEIVER/BOTH, optional operating party; address_line,
-city/state/postal/country, timezone, map point/precision/source; contacts за
-purpose SHIPPING/RECEIVING/APPOINTMENTS/SECURITY; hours і appointment instructions.
+Site name, roles SHIPPER / RECEIVER / BOTH, optional operating party; address line, city / state /
+postal code / country, timezone, map point / precision / source; contacts by purpose SHIPPING /
+RECEIVING / APPOINTMENTS / SECURITY; hours and appointment instructions.
 
 | Code | UI label | Data |
 |---|---|---|
-| LONG_LOADING | Long loading | Yes/No/Unknown; typical minutes nullable, source/date |
-| LONG_UNLOADING | Long unloading | Окремо від loading; не actual detention |
-| DOCK_HIGH_ONLY | Dock high only | Required/Not required/Unknown |
-| LIFTGATE_REQUIRED | Liftgate always required | Required/Not required/Unknown |
-| STRICT_APPOINTMENT | Strict appointment | Required/Not required/Unknown; tolerance null до встановленого правила |
-| POC_ONLY | Point of contact only | Designated contact; record draft allowed без POC, completeness warning |
-| AIRPORT | Airport site | Site type/tag; не автоматичний security clearance |
-| ESCORT_REQUIRED | Escort required | Required/Not required/Unknown; instructions/contact, booking status later |
+| LONG_LOADING | Long loading | Yes / No / Unknown; nullable typical minutes, source / date |
+| LONG_UNLOADING | Long unloading | Separate from loading; not actual detention |
+| DOCK_HIGH_ONLY | Dock high only | Required / Not required / Unknown |
+| LIFTGATE_REQUIRED | Liftgate always required | Required / Not required / Unknown |
+| STRICT_APPOINTMENT | Strict appointment | Required / Not required / Unknown; tolerance null until a rule exists |
+| POC_ONLY | Point of contact only | Designated contact; a draft is allowed without a POC, with a completeness warning |
+| AIRPORT | Airport site | Site type / tag; not an automatic security clearance |
+| ESCORT_REQUIRED | Escort required | Required / Not required / Unknown; instructions / contact, booking status later |
 
-Site rule не стирає shipment stop instructions; override з reason/source і
-окремою revision. На planning/dispatch брати snapshot правил, актуальний на
-підтвердження. Якщо одночасно dock-high-only та liftgate-required — показати
-обидві вимоги й перевірити реальну конфігурацію, не вважати їх взаємовиключними.
+A site rule never erases a shipment stop's instructions; an override needs a reason / source and a
+separate revision. Planning / dispatch take a snapshot of the rules current at confirmation. If a
+site is both dock-high-only and liftgate-required, show both requirements and check the real
+configuration; they are not mutually exclusive.
 
-POC-only не відкриває contact details read-only користувачу без відповідного
-права й не створює автоматичний телефонний виклик. Primary facility contact
-і конкретний shipment POC можуть бути різними; shipment-specific POC — later extension.
+POC-only does not reveal contact details to a read-only user without the right permission and
+creates no automatic phone call. The primary facility contact and the POC of a specific shipment
+may differ; a shipment-specific POC is a later extension.
 
 ### 8.4 Warehouses & Cross-docks
 
-Одна картка site з `service_types`: STORAGE / CROSS_DOCK / BOTH.
-`ownership`: COMPANY / EXTERNAL / UNKNOWN. `fee_mode`: FREE / PAID / MIXED / UNKNOWN.
-Свій не означає безкоштовний; чужий не означає платний. Paid не означає відому
-суму: rate/unit/currency nullable, без автоматичного створення finance entry.
+One site card with service types STORAGE / CROSS_DOCK / BOTH. `ownership`: COMPANY / EXTERNAL /
+UNKNOWN. `fee_mode`: FREE / PAID / MIXED / UNKNOWN. Own does not mean free; external does not mean
+paid. Paid does not mean a known amount: rate / unit / currency are nullable and no finance entry
+is created automatically.
 
-| Вимога | Model / label | Правило |
+| Requirement | Model / label | Rule |
 |---|---|---|
-| Свої / не свої | Ownership | Structured field |
-| Платний / неплатний | Fee mode | Structured field, independent ownership |
-| Дешево / дорого | cost_assessment LOW / HIGH / UNKNOWN | Internal relative assessment; не monetary rate |
-| Гублять | LOSS_CONCERN / Loss concern | Dated operational review, не факт втрати конкретного вантажу |
-| Ламають | DAMAGE_CONCERN / Damage concern | Review + note, не damage receipt |
-| Швидко / довго | handling_speed FAST / SLOW / UNKNOWN | Typical estimate nullable; actual dwell лише з events |
+| Ours / not ours | Ownership | Structured field |
+| Paid / free | Fee mode | Structured field, independent of ownership |
+| Cheap / expensive | cost_assessment LOW / HIGH / UNKNOWN | Internal relative assessment; not a monetary rate |
+| They lose freight | LOSS_CONCERN / Loss concern | Dated operational review, not a fact of a specific loss |
+| They damage freight | DAMAGE_CONCERN / Damage concern | Review + note, not a damage receipt |
+| Fast / slow | handling_speed FAST / SLOW / UNKNOWN | Nullable typical estimate; actual dwell only from events |
 
-Contacts: receiving/dispatch/after-hours, POC, phone/email, access/gate
-instructions. Same site може мати facility constraints із §8.3. Storage capacity,
-bin slots, inventory і custody не створюються від реєстрації warehouse profile.
+Contacts: receiving / dispatch / after-hours, POC, phone / e-mail, access / gate instructions. The
+same site may have the facility constraints of §8.3. Storage capacity, bin slots, inventory and
+custody are not created by registering a warehouse profile.
 
-## 9. Контакти, нотатки й права
+## 9. Contacts, notes and permissions
 
-### 9.1 Поведінка
+### 9.1 Behaviour
 
-- Кілька contact people/desks у broker/carrier/facility/warehouse; кілька methods
-  у кожного. Driver: принаймні primary + backup phone без другої driver identity.
-- Method: label, value, extension для phone, priority, preferred channel,
-  availability/hours/timezone nullable, notes, active, verification UNKNOWN/REVIEWED.
-- Email валідувати за форматом, phone зберігати raw display + normalized value
-  якщо можливо; невизначену країну/номер не «виправляти» автоматично.
-- Primary uniqueness у межах owner + purpose + channel, а не один primary на всі
-  emails/phones компанії. POC може мати два methods. Shared dispatch desk можна
-  зв'язати з кількома sites без копіювання contact identity.
-- Повтор номера в різних картках показує duplicate hint, не auto-merge.
-- Contact notes не змішувати з credentials або password storage.
-- Деактивація контакту зберігає історію; POC-only site з неактивним POC показує warning.
-- Copy number/email — локальна UI дія. Жодних авто-SMS/email/calls/WhatsApp API.
-- Synthetic emails: `dispatch@<fictional>.example.test`; phones у зарезервованому
-  вигаданому діапазоні `+1 202 555 0100`…`+1 202 555 0199`; badge Demo contact.
-  Для demo не додавати автоматичний dial/send action.
+- Several contact people / desks per broker / carrier / facility / warehouse; several methods
+  each. Driver: at least a primary and a backup phone without a second driver identity.
+- Method: label, value, extension for phones, priority, preferred channel, nullable availability /
+  hours / timezone, notes, active, verification UNKNOWN / REVIEWED.
+- E-mail is validated by format; a phone keeps its raw display and a normalized value where
+  possible; an unclear country / number is never "fixed" automatically.
+- Primary uniqueness is per owner + purpose + channel, not one primary for all e-mails / phones of a
+  company. A POC may have two methods. A shared dispatch desk may be linked to several sites
+  without copying the contact identity.
+- A repeated number in different cards shows a duplicate hint, never an auto-merge.
+- Contact notes are never mixed with credentials or password storage.
+- Deactivating a contact keeps the history; a POC-only site with an inactive POC shows a warning.
+- Copying a number / e-mail is a local UI action. No automatic SMS / e-mail / calls / WhatsApp API.
+- Synthetic e-mails: `dispatch@<fictional>.example.test`; phones in the reserved fictional range
+  `+1 202 555 0100` … `+1 202 555 0199`; a Demo contact badge. No automatic dial / send action.
 
-### 9.2 Proposed permission matrix
+### 9.2 Permission matrix
 
-| Дані/дія | Admin | Dispatcher | Read-only |
+| Data / action | Admin | Dispatcher | Read-only |
 |---|---|---|---|
-| Basic directories/cargo measures/status view | Read/write | Read/write operational records | Read |
-| Feature definitions/catalog management | Read/write | Read | Read |
-| Operational contacts і notes | Read/write | Read/write у permitted scope | Hidden by default |
-| Driver sensitive authorization/doc details | Read/write | Redacted; service capability only | Hidden |
-| Plan/activate/reassign crew, manual operational status | Yes | Yes, permitted scope | No |
-| Approval/DO_NOT_USE policy | Yes | Read; flag review concern | Read sanitized disposition |
-| Warehouse/site access | Own organization + facility grant | Own organization + facility grant | Same scope |
-| Explicit synthetic seed CLI | Authorized operator only | No UI seed/reset | No |
+| Basic directories / cargo measures / status view | Read / write | Read / write operational records | Read |
+| Feature definitions / catalog management | Read (catalog comes from migrations) | Read | Read |
+| Operational contacts and notes | Read / write | Read / write in permitted scope | Hidden |
+| Driver sensitive authorization / document details | Read / write | Redacted; service capability only | Hidden |
+| Plan / activate / reassign crews, manual operational status | Yes | Yes, permitted scope | No |
+| Approval / DO_NOT_USE policy | Yes | Read; may flag a review concern | Read sanitized disposition |
+| Warehouse / site access | Own organization + facility grant | Own organization + facility grant | Same scope |
+| Explicit synthetic seed CLI | Authorized operator only | No UI seed / reset | No |
 
-Це **PROPOSED**, а не вже погоджена production role matrix. Застосувати
-server-side field filtering також у list/search/export/command receipts,
-не тільки приховування tabs. Organization scope на всіх endpoint; facility
-scope для restricted site data і майбутнього warehouse workflow. Не плутати
-public operational site summary із доступом до складських запасів.
+This is a prototype matrix, not an approved production role matrix. Server-side field filtering
+applies to list / search / export / command receipts too, not only to hidden tabs. Organization
+scope on every endpoint; facility scope for restricted site data and the future warehouse
+workflow. A public operational site summary is not access to warehouse stock.
 
-Audit: actor/action/time/entity/version плюс sanitized changed-field names та
-безпечні operational diffs. Паролі, raw Excel, document numbers і contact values
-не писати в логи. Sensitive value history — лише спеціально scoped storage,
-якщо воно потрібне; не створювати його як побічний ефект generic logging.
+Audit: actor / action / time / entity / version plus sanitized changed-field names and safe
+operational diffs. Passwords, raw Excel, document numbers and contact values are never written to
+logs. Sensitive value history exists only in specially scoped storage if needed, never as a side
+effect of generic logging.
 
-## 10. Shipments, requirements і carrier responsibility
+## 10. Shipments, requirements and carrier responsibility
 
-- Зберегти існуючі multi-stop і cargo line APIs. `service_type` (STANDARD /
-  DIRECT_PARTIAL / WAREHOUSE_CONSOLIDATION) окремо від commercial equipment
-  booking label FTL/LTL/UNKNOWN; FTL не дозволяє co-load.
-- `consolidation_permission`, `split_permission`, stackability nullable.
-- Відстань: `planned_distance_mi` nullable Decimal, source MANUAL_ESTIMATE /
-  DEMO_SYNTHETIC / ROUTING_PROVIDER, confidence/as_of. Loaded/deadhead/total
-  miles окремі, не прирівнювати straight-line distance до road miles.
-- Broker/booking party, references, pickup/delivery facilities, appointments,
-  timezone, cargo expected count/weight/dimensions, requested equipment features.
-- Expected cargo measures не є actual received/measured. Unknown weight не 0.
-- Multiple PU → одна commercial identity, окремі cargo lines/stop linkage.
-  1 PU → 2 DEL: disjoint cargo lines/quantities до кожного DEL; не доставляти
-  одну й ту саму physical unit двічі. HU додавати за відповідним domain gate.
-- External carrier assignment: party + accepted/pending state; own fleet assignment
-  proposal окремий. Історія carrier changes; «проданий carrier» означає передачу
-  виконання, не копію shipment або автоматичне approved revenue/cost.
-- На першому зрізі показувати `Resource proposal`/`Carrier assignment`, не «Trip
-  dispatched». Trip/allocations/warehouse legs — тільки після відповідних фаз.
-- Requirement comparison має повертати `SATISFIED / UNSATISFIED / UNKNOWN`
-  з причинами; зберегти draft завжди можна. Formal approval blocked при unknown
-  required dimension/payload/feature, доки відповідний approval workflow не реалізовано.
-- Equipment/driver/site warnings: payload, physical dimensions/door, liftgate,
-  dock high, straps count, unavailable truck, rest/unavailable driver, area
-  preference conflict, tracking service unavailable, POC missing, strict appointment.
-- Порогові values/hardness — конфігурація та confirmed requirements, не довільні
-  глобальні business rules. `No English`, громадянство, subjective tags не
-  перетворювати на автоматичний legal/compliance score.
+- Keep the existing multi-stop and cargo line APIs. `service_type` (STANDARD / DIRECT_PARTIAL /
+  WAREHOUSE_CONSOLIDATION) is separate from the commercial booking label FTL / LTL / PARTIAL /
+  UNKNOWN; FTL does not allow co-loading.
+- `consolidation_permission`, `split_permission` and stackability are nullable.
+- Distance: nullable decimal `planned_distance_mi`, source MANUAL_ESTIMATE / DEMO_SYNTHETIC /
+  ROUTING_PROVIDER, as-of. Loaded / deadhead / total miles are separate; straight-line distance is
+  never treated as road miles.
+- Broker / booking party, references, pickup / delivery facilities, appointments, timezone, expected
+  cargo count / weight / dimensions, requested equipment features.
+- Expected cargo measures are not actual received / measured values. Unknown weight is not 0.
+- Multiple PUs → one commercial identity with separate cargo lines / stop links. 1 PU → 2 DEL:
+  disjoint cargo lines / quantities to each DEL; the same physical unit is never delivered twice.
+  HUs are added at the corresponding domain gate.
+- External carrier assignment: party + accepted / pending state; an own-fleet assignment proposal
+  separately. Carrier changes keep their history; a "sold" load means handing over execution, not
+  copying the shipment or automatically approved revenue / cost.
+- The first slice shows a *Resource proposal* / *Carrier assignment*, never "Trip dispatched".
+  Trips / allocations / warehouse legs come only with their phases.
+- The requirement comparison returns `SATISFIED / UNSATISFIED / UNKNOWN` with reasons; a draft can
+  always be saved. Formal approval is blocked while a required dimension / payload / feature is
+  unknown.
+- Equipment / driver / site warnings: payload, physical dimensions / door, liftgate, dock high,
+  strap count, unavailable truck, resting / unavailable driver, area conflict, tracking service
+  unavailable, POC missing, strict appointment.
+- Thresholds / hardness come from configuration and confirmed requirements, not arbitrary global
+  business rules. `No English`, citizenship and subjective tags never become an automatic legal /
+  compliance score.
 
-## 11. Карта та вигадані адреси
+## 11. Map and fictional addresses
 
-### 11.1 Два незалежні шляхи
+### 11.1 Two independent paths
 
-**A. Обов'язковий deterministic demo:** кожен seeded site має authored synthetic
-map point у відповідному місті, display address, `coordinate_source=DEMO_SYNTHETIC`,
-`precision=APPROXIMATE_CITY_POINT`, `address_verified=false`. Точка зберігається
-у PostgreSQL і відображається після refresh. Вигадана street address не видається
-за перевірений склад за цими координатами. Точний rooftop geocode не гарантується.
+**A. Mandatory deterministic demo:** every seeded site has an authored synthetic map point in its
+city, a display address, `geocode_status = DEMO_POINT`, `coordinate_precision =
+APPROXIMATE_CITY_POINT`. The point is stored in PostgreSQL and shown after a refresh. A fictional
+street address is never presented as a verified building at those coordinates. A precise rooftop
+geocode is not guaranteed.
 
-**B. Перевірка address search:** окрема явна дія Mapbox для дозволеної synthetic
-test query; preview candidate/precision → user selects → save лише за дозволеного
-storage mode. No result лишає coordinates null або попередній явно позначений
-manual point; не підставляти центр міста як successful street match.
+**B. Address search check:** a real address is geocoded by the server through the US Census
+Geocoder (ADR 0012), whose results may be stored. No result leaves the coordinates null; a city
+centre is never substituted as a successful street match.
 
-За [Mapbox Geocoding API](https://docs.mapbox.com/api/search/geocoding/#storing-geocoding-results)
-temporary результати не призначені для зберігання, а permanent використовує
-`permanent=true`. Перед persistence перевірити актуальні умови й можливості
-акаунта; не вмикати оплачуваний режим автоматично. Authored demo points зі шляху A
-не є збереженими temporary geocoding results. Поточний `mapbox.ts`/save flow має
-отримати явну перевірку цього розділення до розширення geocoding.
+According to the [Mapbox Geocoding API](https://docs.mapbox.com/api/search/geocoding/#storing-geocoding-results)
+temporary results are not meant to be stored and permanent results need `permanent=true`. ModuLoad
+therefore never stores Mapbox geocoding results and never enables a paid mode automatically.
+Authored demo points of path A are not stored temporary geocoding results.
 
-Mapbox public token — deployment env з URL restrictions; його відсутність
-показує зрозумілий fallback зі списком адрес/координат, не ламає directories.
-Existing approval ADR 0009 зберігається; новий routing provider не підключати.
-Для visual map gate потрібен налаштований token; fallback не рахувати як passed map.
+The Mapbox public token is a deployment environment variable with URL restrictions; without it
+the UI shows a clear fallback list of sites and coordinates and the directories keep working. The
+approval of ADR 0009 stays; no new routing provider is connected. The visual map gate needs a
+configured token; the fallback does not count as a passed map check.
 
-### 11.2 UX і перевірки
+### 11.2 UX and checks
 
-- Карта site та карта shipment із ordered PU/DEL markers; типи різняться іконкою
-  та текстом. Warehouse/cross-dock marker окремий. Однакові координати двох demo
-  sites дозволені; UI має дозволяти вибір обох, а не губити один marker.
-- Marker popup: demo name, address/precision, PU/DEL sequence; contacts лише при
-  дозволі, і не передавати їх provider-у у query/telemetry.
-- Stop route — прямі лінії з написом `Planned connections — not a road route`.
-- Simulated tracking — окрема trail із source/clock; не GPS і не виконання shipment.
-- Endpoint area matching за нормалізованими city/state; transit check UNKNOWN
-  без routing data. Map pin не доводить truck access, dock height, appointment або mileage.
-- Тестувати map missing token, provider failure/no match, partial coordinates,
-  wrong state candidate, manually moved pin, refresh, 2 PU/2 DEL, repeated city.
-- Не відправляти raw workbook values або реальні контакти в geocoder. Запит
-  користувача дозволяє вигадувати fixtures; не дає blanket дозволу на raw uploads.
+- A sites map and a shipment map with ordered PU / DEL markers; types differ by icon and text. A
+  warehouse / cross-dock marker is separate. Two demo sites may share coordinates; the UI lets the
+  user pick either and never loses a marker.
+- Marker popup: demo name, address / precision, PU / DEL sequence; contacts only with permission
+  and never sent to the provider in a query / telemetry.
+- Stop routes are straight lines labelled `Planned connections — not a road route` unless a truck
+  route was requested (ADR 0011).
+- Simulated tracking is a separate trail with its source / clock; not GPS and not shipment
+  execution.
+- Area matching uses normalized city / state; the transit check is UNKNOWN without routing data. A
+  map pin does not prove truck access, dock height, appointment or mileage.
+- Test a missing token, provider failure / no match, partial coordinates, a wrong-state candidate,
+  refresh, 2 PU / 2 DEL and a repeated city.
+- Never send raw workbook values or real contacts to a geocoder. Permission to invent fixtures is
+  not a blanket permission for raw uploads.
 
-## 12. Мінімальний synthetic scenario manifest
+## 12. Minimal synthetic scenario manifest
 
-Пропонована версія `resource-demo-v1`. ID — deterministic UUID namespace + stable
-code, не пошук за display name. Усі назви нижче вигадані. Таблиці задають
-**target набору сценаріїв**, а не загальну кількість у вже наповненій БД.
+Dataset version `resource-demo-v1`. IDs are deterministic UUIDs from a namespace + a stable code,
+never a lookup by display name. All names below are fictional. The tables define the **target set
+of scenarios**, not the total count of an already filled database.
 
-### 12.1 Company trucks і 52-ft extension
+### 12.1 Company trucks and the 52-ft extension
 
-Усі числа — умовні cargo-space limits для тестів, не manufacturer specs.
-Навіть збіг із реальною моделлю не змінює evidence на UNIT_CONFIRMED.
+All numbers are notional cargo-space limits for tests, not manufacturer specs. Even a match with a
+real model does not change the evidence to UNIT_CONFIRMED.
 
-| Code | Category | Cargo L×W×H in | Payload lb | Оснащення / стан |
+| Code | Category | Cargo L×W×H in | Payload lb | Equipment / state |
 |---|---|---|---:|---|
-| V01 | CARGO_VAN | 120×60×60 | 2500 | Hard, side door, 4 straps, 4 blankets; AVAILABLE/PARKED |
-| V02 | CARGO_VAN | 140×65×68 | 3000 | Hard, 6 straps; AVAILABLE/IN_TRANSIT, D02 |
+| V01 | CARGO_VAN | 120×60×60 | 2500 | Hard, side door, 4 straps, 4 blankets; AVAILABLE / PARKED |
+| V02 | CARGO_VAN | 140×65×68 | 3000 | Hard, 6 straps; AVAILABLE / IN_TRANSIT, D02 |
 | V03 | SPRINTER | 170×70×75 | 3200 | Hard, side door, 8 blankets; PARKED, D03 resting |
-| V04 | SPRINTER | 180×70×76 | null | Unknown payload/features; OUT_OF_SERVICE, unassigned |
+| V04 | SPRINTER | 180×70×76 | null | Unknown payload / features; OUT_OF_SERVICE, unassigned |
 | V05 | SMALL_STRAIGHT | 200×90×90 | 6000 | Liftgate, true dock high, pallet jack, 8 straps; AVAILABLE, D05 |
-| V06 | STRAIGHT_TRUCK | 240×96×96 | 9000 | Dock high, ELD, 12 straps, 12 blankets; IN_TRANSIT, team D06+D07 |
+| V06 | STRAIGHT_TRUCK | 240×96×96 | 9000 | Dock high, ELD, 12 straps, 12 blankets; IN_TRANSIT, team D06 + D07 |
 | V07 | STRAIGHT_TRUCK | 288×96×100 | 10000 | Dock high, ramps; MAINTENANCE, unassigned, prior D09 |
 | V08 | STRAIGHT_TRUCK | 312×98×102 | 12000 | Soft sides, side door, 16 straps; AVAILABLE, D08 |
 | V09 | STRAIGHT_TRUCK | 322×98×102 | 12500 | Dock high, pallet jack, 20 straps; AVAILABLE, unassigned |
 | V10 | STRAIGHT_TRUCK | 260×92×92 | 9000 | Reefer, bulkhead, liftgate; AVAILABLE, unassigned |
 | V11 | TRACTOR | null | null | ELD, unassigned; no cargo space of its own |
-| V12 | TRAILER | 620×100×108 | 40000 | Demo nominal 52 ft; hard, dock high, 24 straps; optional coupling V11 |
+| V12 | TRAILER | 620×100×108 | 40000 | Demo nominal 52 ft; hard, dock high, 24 straps; coupled to V11 |
 
-V11/V12 — extension до десяти основних company cargo vehicles, щоб зберегти
-52-ft requirement без змішування tractor і trailer. Dimensions 620/100/108 та
-payload 40000 — суто synthetic, не відомості про actual unit.
-Additional contracted fixtures: CV01 van 150×68×72 / 2800 lb для C01,
-CV02 straight 288×96×96 / 10000 lb для C02; ownership CONTRACTED явно.
+V11 / V12 extend the ten main company cargo vehicles to keep the 52-ft requirement without mixing
+tractor and trailer. 620 / 100 / 108 and 40,000 lb are purely synthetic. Additional contracted
+fixtures: CV01 van 150×68×72 / 2800 lb for C01, CV02 straight 288×96×96 / 10000 lb for C02;
+ownership CONTRACTED explicitly.
 
 ### 12.2 Company drivers
 
-| Code / fictional name | Статус / машина | Traits / test purpose |
+| Code / fictional name | Status / vehicle | Traits / test purpose |
 |---|---|---|
-| D01 Alex Demo | IDLE / V01 | Local preferred, PPE, primary+backup phone |
+| D01 Alex Demo | IDLE / V01 | Local preferred, PPE, primary + backup phone |
 | D02 Blair Demo | DRIVING / V02 | Strong solo, tracking GOOD, English WORKING |
-| D03 Casey Demo | RESTING / V03 | available_from задано; long haul preferred |
-| D04 Drew Demo | IDLE / none | Local only, liftgate/pallet-jack experience; unassigned allowed |
-| D05 Ellis Demo | IDLE / V05 | PPE, TWIC demo VERIFIED, operating IL/IN/WI |
+| D03 Casey Demo | RESTING / V03 | `available_from` set; long haul preferred |
+| D04 Drew Demo | IDLE / none | Local only, liftgate / pallet-jack experience; unassigned allowed |
+| D05 Ellis Demo | IDLE / V05 | PPE, TWIC demo VERIFIED, operating IL / IN / WI |
 | D06 Finley Demo | DRIVING / V06 | Team capable, PRIMARY team slot, tracking GOOD |
 | D07 Gray Demo | RESTING / V06 | Team capable, SECONDARY slot, independent duty status |
-| D08 Harper Demo | IDLE / V08 | Long haul only, avoid El Paso/Laredo, tracking NEEDS_ATTENTION |
+| D08 Harper Demo | IDLE / V08 | Long haul only, avoids El Paso / Laredo, tracking NEEDS_ATTENTION |
 | D09 Indigo Demo | RESTING / none | Prior V07 assignment ended; English NONE, dispatcher-contact note |
 | D10 Jordan Demo | duty UNKNOWN, availability UNAVAILABLE / none | Restricted synthetic work-authorization NOT_AUTHORIZED record; credential review fixture |
 
-Для D10 unavailable — явно заданий demo operational status, не автоматичний
-висновок із документа. Credential coverage manifest: D01 UNKNOWN, D02 US_CITIZEN,
-D03 PERMANENT_RESIDENT, D04 WORK_AUTHORIZED, D10 NOT_AUTHORIZED; D05 TWIC VERIFIED,
-D08 TWIC EXPIRED, D06 hazmat credential PENDING_REVIEW. Усі — synthetic labels,
-без document numbers/scans. PPE unknown/yes/no розподілити по fixture явно.
-Contracted CD01 Morgan Demo → C01/CV01; CD02 Riley Demo → C02/CV02.
+For D10, unavailable is an explicitly set demo operational status, not an automatic conclusion from
+a document. Credential coverage: D01 UNKNOWN, D02 US_CITIZEN, D03 PERMANENT_RESIDENT, D04
+WORK_AUTHORIZED, D10 NOT_AUTHORIZED; D05 TWIC VERIFIED, D08 TWIC EXPIRED, D06 hazmat credential
+PENDING_REVIEW. All are synthetic labels without document numbers / scans. PPE unknown / yes / no is
+spread over the fixtures explicitly. Contracted CD01 Morgan Demo → C01 / CV01; CD02 Riley Demo →
+C02 / CV02.
 
-### 12.3 Brokers і carriers
+### 12.3 Brokers and carriers
 
 | Code | Fictional broker | Profile coverage |
 |---|---|---|
 | B01 | Cedar Route Demo | GOOD_BROKER, GOOD_RATES, EMAIL_ONLY, APPROVED |
 | B02 | Blue Lantern Demo | CALLS_ONLY, TRACKING_REQUIRED, APPROVED |
-| B03 | Orchard Mile Demo | MESSAGING_ONLY (TG/WhatsApp), SELECTUS |
+| B03 | Orchard Mile Demo | MESSAGING_ONLY (TG / WhatsApp), SELECTUS |
 | B04 | Copper Trail Demo | NO_REPLIES, CAUTION, DAT |
 | B05 | Meadow Signal Demo | NO_EXTRA_PAY, HIGHWAY_ONLY |
 | B06 | Paper Kite Demo | NOT_APPROVED, no complete operational approval |
-| B07 | Silver Harbor Demo | SUSPECTED_SCAM, explicit DO_NOT_USE for negative test |
+| B07 | Silver Harbor Demo | SUSPECTED_SCAM, explicit DO_NOT_USE for a negative test |
 | B08 | Willow Compass Demo | DOUBLE_BROKERING_CONCERN, PENDING review |
 
-Carrier fixtures: C01 `Juniper Wheels Demo`, C02 `Amber Line Demo`, C03 `Maple
-Transit Demo`, C04 `Quartz Cargo Demo`, C05 `Birch Relay Demo`, C06 `Cloud Road
-Demo`. C01/C02 мають contracted resources; C03 approved carrier з невідомими
-driver/vehicle; C04 pending; C05 inactive; C06 approved + caution note.
-Кожен broker/carrier має synthetic contact desk + primary method; щонайменше
-два brokers мають backup method, один carrier — after-hours desk.
+Carrier fixtures: C01 `Juniper Wheels Demo`, C02 `Amber Line Demo`, C03 `Maple Transit Demo`, C04
+`Quartz Cargo Demo`, C05 `Birch Relay Demo`, C06 `Cloud Road Demo`. C01 / C02 have contracted
+resources; C03 is an approved carrier with unknown driver / vehicle; C04 pending; C05 inactive; C06
+approved with a caution note. Every broker / carrier has a synthetic contact desk + primary method;
+at least two brokers have a backup method and one carrier an after-hours desk.
 
-### 12.4 Facilities та warehouses/cross-docks: карта
+### 12.4 Facilities and warehouses / cross-docks on the map
 
-Адреси нижче — **вигадані display strings**; city/state і authored approximate
-map points дають географічне розташування, але не доказ існування street/building.
-Кожний запис має timezone; IL/WI/TX/TN — America/Chicago, Indianapolis —
-America/Indiana/Indianapolis, Detroit — America/Detroit, Columbus/Atlanta —
-America/New_York, El Paso — America/Denver. Не виводити timezone лише зі штату.
+The addresses below are **fictional display strings**; city / state and the authored approximate
+points give the geography but do not prove that a street / building exists. Every record has a
+timezone: IL / WI / TX / TN — America/Chicago, Indianapolis — America/Indiana/Indianapolis, Detroit
+— America/Detroit, Columbus / Atlanta — America/New_York, El Paso — America/Denver. Never derive
+the timezone from the state alone.
 
 | Code / fictional site | Display street / city-state | Lat, lon (synthetic approximate point) | Rules |
 |---|---|---|---|
 | F01 Cedar Parts | 101 Demo Dock Lane, Lombard IL | 41.8800, -88.0100 | SHIPPER, dock high, strict appt |
-| F02 Lantern Supply | 102 Demo Freight Way, Chicago IL | 41.8500, -87.6500 | SHIPPER/RECEIVER, liftgate |
+| F02 Lantern Supply | 102 Demo Freight Way, Chicago IL | 41.8500, -87.6500 | SHIPPER / RECEIVER, liftgate |
 | F03 Orchard Packing | 103 Demo Loading Court, Milwaukee WI | 43.0400, -87.9300 | SHIPPER, long loading |
 | F04 Copper Components | 104 Demo Cargo Lane, Indianapolis IN | 39.7700, -86.1600 | RECEIVER, long unloading |
-| F05 Meadow Assembly | 105 Demo Transit Way, Detroit MI | 42.3300, -83.0500 | SHIPPER/RECEIVER, strict appt |
+| F05 Meadow Assembly | 105 Demo Transit Way, Detroit MI | 42.3300, -83.0500 | SHIPPER / RECEIVER, strict appt |
 | F06 Paper Kite Goods | 106 Demo Dock Court, Columbus OH | 39.9600, -82.9900 | RECEIVER, POC only |
 | F07 Silver Distribution | 107 Demo Freight Lane, Dallas TX | 32.7800, -96.8000 | RECEIVER, dock high |
 | F08 Willow Border Depot | 108 Demo Cargo Way, Laredo TX | 27.5300, -99.4900 | RECEIVER; border-area negative scenario |
 | F09 Juniper Border Depot | 109 Demo Transit Court, El Paso TX | 31.7700, -106.4800 | RECEIVER; border-area negative scenario |
 | F10 Amber Air Cargo | 110 Demo Airfreight Lane, Atlanta GA | 33.6500, -84.4300 | Airport scenario, escort, POC; no real airport access claim |
 | F11 Maple Retail | 111 Demo Receiving Way, Nashville TN | 36.1600, -86.7800 | RECEIVER, liftgate required |
-| F12 Quartz Goods | 112 Demo Shipping Court, Memphis TN | 35.1500, -90.0500 | SHIPPER/RECEIVER, long loading |
-| W01 Cubature Demo Hub | 201 Demo Hub Lane, Lombard IL | 41.8700, -88.0200 | BOTH, COMPANY, FREE, FAST |
-| W02 Cubature Demo Storage | 202 Demo Storage Way, Joliet IL | 41.5300, -88.0800 | STORAGE, COMPANY, PAID, rate unknown |
+| F12 Quartz Goods | 112 Demo Shipping Court, Memphis TN | 35.1500, -90.0500 | SHIPPER / RECEIVER, long loading |
+| W01 ModuLoad Demo Hub | 201 Demo Hub Lane, Lombard IL | 41.8700, -88.0200 | BOTH, COMPANY, FREE, FAST |
+| W02 ModuLoad Demo Storage | 202 Demo Storage Way, Joliet IL | 41.5300, -88.0800 | STORAGE, COMPANY, PAID, rate unknown |
 | W03 Birch Transfer Demo | 203 Demo Transfer Court, Indianapolis IN | 39.7600, -86.1800 | CROSS_DOCK, EXTERNAL, PAID, LOW cost, FAST |
-| W04 Cloud Storage Demo | 204 Demo Warehouse Lane, Memphis TN | 35.1400, -90.0400 | BOTH, EXTERNAL, PAID, HIGH cost, SLOW, LOSS/DAMAGE concerns |
+| W04 Cloud Storage Demo | 204 Demo Warehouse Lane, Memphis TN | 35.1400, -90.0400 | BOTH, EXTERNAL, PAID, HIGH cost, SLOW, LOSS / DAMAGE concerns |
 
-F06 має designated POC, F10 має security/escort contact. Окремий negative fixture
-видаляє зв'язок POC **лише у test transaction**, не із seeded user's data.
-Кожен W має receiving та after-hours contacts. Tags service concerns для W04 —
-фіктивні internal assessments, не реальна репутація адреси/компанії.
+F06 has a designated POC, F10 a security / escort contact. A separate negative case removes the POC
+link **only inside a test transaction**, never from seeded user data. Every W has receiving and
+after-hours contacts. The W04 service-concern tags are fictional internal assessments, not the real
+reputation of an address / company.
 
-### 12.5 Дванадцять shipment сценаріїв
+### 12.5 Twelve shipment scenarios
 
-Mile values нижче — manual synthetic estimates, не виміряна довжина цих маршрутів.
-Кожен має broker reference, service type, dated appointments у site timezone,
-expected cargo lines, permissions і provenance. Невідомі actual events залишаються null.
+The mile values are manual synthetic estimates, not measured lengths of these routes. Each scenario
+has a broker reference, service type, dated appointments in the site timezone, expected cargo lines,
+permissions and provenance. Unknown actual events stay null.
 
-| ID | Сценарій / stops | Cargo і miles | Призначення / очікування |
+| ID | Scenario / stops | Cargo and miles | Assignment / expectation |
 |---|---|---|---|
-| S01 | Local direct F02 → F01 | 1 crate 48×40×40 in, 600 lb; 25 mi | B01; V05/D05 proposal, liftgate + dock high; basic direct, no warehouse |
-| S02 | Long direct F01 → F07 | 2 pallets по 48×40×48, total 2000 lb; 950 mi | B02; company straight proposal; tracking REQUIRED показує simulator-only gap |
-| S03 | Direct partial F03 → F04 | 2 pallets 48×40×48, total 1600 lb; 300 mi | B03; consolidation ALLOWED; лише candidate для shared trip |
-| S04 | 2 PU → 1 DEL: F01, F02 → F05 | Line A 1 pallet/700 lb, line B 2 pallets/1300 lb; 330 mi | B01; одна shipment identity, total 3 pallets/2000 lb, не повторна сума |
-| S05 | 1 PU → 2 DEL: F05 → F06, F11 | Line A 2 pallets/1200 lb, line B 1 pallet/800 lb; 650 mi | B01; 3 expected pallets; delivery leg subsets independent |
-| S06 | 2 PU → 2 DEL: F01, F03 → F06, F10 | A→F06 2 pallets/1400 lb, B→F10 2 pallets/1600 lb; 1100 mi | B03; stable cargo-stop mapping, escort/POC requirement at F10 |
-| S07 | External carrier F12 → F07 | 3 pallets/2500 lb; 450 mi | B01, C01 assignment; CV01 payload fits but dimensions/layout still checked |
-| S08 | Carrier details pending F07 → F10 | 4 pallets/3600 lb; 800 mi | B05, C03; driver/truck null; no fabricated availability/capacity |
-| S09 | Warehouse path F03 → F11 via W01 | 6 pallets/5000 lb; 650 total estimate | B01; commercial stops PU/DEL, W01 transport-leg plan separately; stock remains zero before receipt |
-| S10 | Cross-dock path F01 → F12 via W03 | 4 pallets/3200 lb; 550 mi | B03; cross-dock handling draft, fees unknown, no automatic financial entry |
-| S11 | Restricted area F07 → F08 (variant F09) | 2 pallets/1800 lb; 430 mi (F09 variant 650 mi) | B01; D08 proposal shows border-area conflict; Dallas origin allowed |
-| S12 | Incomplete/over-capacity draft F02 → F04 | weight=null, cargo 210×95×95 in; 190 mi | B06; V01 fails geometry, V04 unknown payload; draft saves, approval blocked |
+| S01 | Local direct F02 → F01 | 1 crate 48×40×40 in, 600 lb; 25 mi | B01; V05 / D05 proposal, liftgate + dock high; basic direct, no warehouse |
+| S02 | Long direct F01 → F07 | 2 pallets 48×40×48, total 2000 lb; 950 mi | B02; company straight proposal; tracking REQUIRED shows the simulator-only gap |
+| S03 | Direct partial F03 → F04 | 2 pallets 48×40×48, total 1600 lb; 300 mi | B03; consolidation ALLOWED; only a candidate for a shared trip |
+| S04 | 2 PU → 1 DEL: F01, F02 → F05 | Line A 1 pallet / 700 lb, line B 2 pallets / 1300 lb; 330 mi | B01; one shipment identity, total 3 pallets / 2000 lb, no repeated sum |
+| S05 | 1 PU → 2 DEL: F05 → F06, F11 | Line A 2 pallets / 1200 lb, line B 1 pallet / 800 lb; 650 mi | B01; 3 expected pallets; delivery subsets independent |
+| S06 | 2 PU → 2 DEL: F01, F03 → F06, F10 | A → F06 2 pallets / 1400 lb, B → F10 2 pallets / 1600 lb; 1100 mi | B03; stable cargo-stop mapping, escort / POC requirement at F10 |
+| S07 | External carrier F12 → F07 | 3 pallets / 2500 lb; 450 mi | B01, C01 assignment; CV01 payload fits but dimensions / layout still checked |
+| S08 | Carrier details pending F07 → F10 | 4 pallets / 3600 lb; 800 mi | B05, C03; driver / truck null; no fabricated availability / capacity |
+| S09 | Warehouse path F03 → F11 via W01 | 6 pallets / 5000 lb; 650 total estimate | B01; commercial stops PU / DEL, the W01 leg plan separately; stock stays zero before a receipt |
+| S10 | Cross-dock path F01 → F12 via W03 | 4 pallets / 3200 lb; 550 mi | B03; cross-dock handling draft, fees unknown, no automatic financial entry |
+| S11 | Restricted area F07 → F08 (variant F09) | 2 pallets / 1800 lb; 430 mi (F09 variant 650 mi) | B01; the D08 proposal shows the border-area conflict; the Dallas origin is allowed |
+| S12 | Incomplete / over-capacity draft F02 → F04 | weight = null, cargo 210×95×95 in; 190 mi | B06; V01 fails geometry, V04 unknown payload; the draft saves, approval is blocked |
 
-Для S07 на першому зрізі результат fit — UNKNOWN до layout verification, навіть
-якщо total payload вкладається. Не стверджувати, що число pallets гарантує fit.
-Для S09/S10 не додавати фіктивний commercial delivery/pickup, щоб імітувати receipt.
-До Phase 4–7 це **опис/план legs**, не готовий warehouse workflow; після цих фаз
-сценарії виконуються через actual domain commands у окремому demo run.
+For S07 the first-slice fit stays UNKNOWN until layout verification, even when the total payload
+fits. A pallet count never guarantees a fit. S09 / S10 get no fictitious commercial delivery /
+pickup to imitate a receipt. Until Phases 4–7 they are a **description / plan of legs**, not a
+working warehouse workflow; after those phases the scenarios run through actual domain commands in
+a separate demo run.
 
-Common cargo defaults для S03–S11, де dimensions не уточнені: кожна pallet
-48×40×48 in **synthetic**, stackable=UNKNOWN; totals не дублюються між stops.
-S02 tracking required, S06 escort, S12 broker not-approved — навмисні blockers,
-а не очікування, що всі 12 прикладів мають зелену readiness.
+Common cargo defaults for S03–S11 where dimensions are not specified: each pallet is 48×40×48 in
+**synthetic**, stackable = UNKNOWN; totals are never duplicated between stops. S02 tracking
+required, S06 escort and S12 broker not approved are intentional blockers; not all 12 examples are
+expected to be ready.
 
-Додаткові variants через test factory, не ручне псування seed: FTL з unknown
-co-load permission; 14 pallets/7 spots без stacking approval; paid warehouse без
-rate; expired credential; відсутній backup phone; 101-й broker у dropdown;
-two admins concurrent edit; team з одним driver; overlapping assignments.
+Additional variants come from a test factory, not from damaging the seed: FTL with unknown co-load
+permission; 14 pallets / 7 spots without stacking approval; a paid warehouse without a rate; an
+expired credential; a missing backup phone; the 101st broker in a picker; two admins editing
+concurrently; a team with one driver; overlapping assignments.
 
-## 13. Seed, clock і робота з Excel
+## 13. Seed, clock and working with Excel
 
-### 13.1 Пропонований CLI контракт
-
-Команди нижче **ще не реалізовані**; не виконувати їх, доки агент не додасть
-модуль, тести й документацію:
+### 13.1 CLI contract
 
 ```text
 python -m app.seed_scenarios --dataset resource-demo-v1 --base-date 2027-01-11 --dry-run
 python -m app.seed_scenarios --dataset resource-demo-v1 --base-date 2027-01-11 --apply
 python -m app.seed_scenarios --dataset resource-demo-v1 --verify
+python -m app.seed_scenarios --dataset resource-demo-v1 --emit-sql resource-demo-v1.sql
 ```
 
-- `--dry-run` — manifest/counts/validation без writes; default має бути dry run.
-- `--apply` — explicit operator action, demo environment + correct organization
-  guard, transaction; нема startup seed або import side effect.
-- Stable IDs, seed version і base date записати у manifest. Зміна base date при
-  повторі не пересуває вже збережені appointments/events; новий scenario version
-  або явна окрема процедура, без reset/overwrite.
-- Missing rows створювати; existing edits/contacts/statuses/credentials не
-  переписувати. Частково наявний dataset — report created/existing/conflicting,
-  conflicts не лікувати silent overwrite; inconsistent bundle не apply частково.
-- Якщо частина target scope вже є, не використовувати count-based shortcuts
-  «в БД 10 водіїв — seed не потрібен». Перевіряти конкретні manifest IDs/relationships.
-- Dry-run звіт містить лише synthetic codes/counts. Під час `--verify` не
-  друкувати контактні значення, навіть якщо користувач уже змінив fixture вручну.
-- Власні scope/schema/transaction для tests. Не reset `tms_demo` або Supabase.
-- Baseline `app.seed_demo_clean` лишається сумісним; він не повинен зненацька
-  почати створювати всі нові operational scenarios на старій інсталяції.
-- Local seed — спочатку. Hosted synthetic apply — окремий deployment крок у межах
-  ADR 0007, після local gate; цей документ не є командою виконати deployment зараз.
+- `--dry-run` — manifest / counts / validation without writes; the default is a dry run.
+- `--apply` — an explicit operator action with a demo-environment and organization guard, in one
+  transaction; no start-up seed or import side effect. Hosted mode additionally needs
+  `--allow-hosted`.
+- Stable IDs, the seed version and the base date are recorded in the manifest. Changing the base
+  date on a re-run does not move stored appointments / events; that needs a new scenario version
+  or a separate explicit procedure, never a reset / overwrite.
+- Missing rows are created; existing edits / contacts / statuses / credentials are never
+  rewritten. A partially present dataset is reported as created / existing; conflicts are never
+  cured by a silent overwrite.
+- Do not use count-based shortcuts ("10 drivers exist, so no seed is needed"). Check the concrete
+  manifest IDs / relationships.
+- The dry-run report contains only synthetic codes / counts. `--verify` never prints contact
+  values, even if the user already changed a fixture.
+- Tests use their own scope / schema / transaction. Never reset `tms_demo` or Supabase.
+- The baseline `app.seed_demo_clean` stays compatible; it never starts creating all the new
+  scenarios on an old installation by surprise.
+- Local seed first. A hosted synthetic apply is a separate deployment step under ADR 0007 after the
+  local gate.
 
-### 13.2 Час і поточні стани
+### 13.2 Time and current states
 
-Fixture clock: configurable `DEMO_BASE_DATE` і explicit `demo_as_of` (наприклад,
-base date 09:00 America/Chicago). UI показує «Demo as of …»; не видає future або
-історичні appointments за today's actual loads. List filters для demo dataset
-використовують той самий anchor; login/session expiration лишаються real UTC.
+Fixture clock: a configurable base date and an explicit `demo_as_of` (base date 09:00
+America/Chicago). The UI shows "Demo as of …" and never presents future or historical appointments
+as today's actual loads. List filters for the demo dataset use the same anchor; sign-in and session
+expiry stay in real UTC.
 
-Зафіксовані status snapshots D02/V02, team V06 — synthetic resource state events
-із synthetic source й timestamp від anchor. Вони не створюють pickup/delivery
-або inventory events. Planned assignments поза demo_as_of не стають current.
-Для app без загального demo clock current projection має явно приймати authorized
-demo `as_of`, або seed dates повинні відповідати явно вибраному clock; не змішувати
-дві часові шкали непомітно. Реалізацію зафіксувати в ADR зрізу.
+Recorded status snapshots (D02 / V02, the V06 team) are synthetic resource state events with a
+synthetic source and timestamps from the anchor. They create no pickup / delivery or inventory
+events. Planned assignments after `demo_as_of` do not become current. The current projection takes
+an explicit `as_of` (the "Demo clock" switch); the two time scales are never mixed silently.
 
-### 13.3 Excel як джерело процесних ідей
+### 13.3 Excel as a source of process ideas
 
-Ця сесія планування не читала raw workbooks. Достатньо вже задокументованих
-патернів spec §2: multi-PU, різні pallets/spots, mixed service, notes, trip summaries.
-Поточний запит дозволяє брати ідеї з Excel, але не наказує переносити клітинки.
+The raw workbooks were not read for this plan. The patterns already documented in spec §2 are
+enough: multi-PU, different pallets / spots, mixed service, notes, trip summaries. The request
+allows taking ideas from Excel but does not ask to copy cells.
 
-Якщо агенту реалізації потрібен локальний додатковий аналіз, використовувати
-read-only parser із `IMPORTANT DISPATCH INFO`, виключеним **до читання cells**;
-переважно owner-run dry-run та shareable report за ADR 0010. Не виводити raw
-values у tools/logs/Git або зовнішню модель. Для fixtures написати нові назви,
-phones/addresses/IDs/amounts незалежно від оригіналу; не застосовувати просто
-перейменування компанії зі збереженням її реальної адреси/контактів.
-Historical import/review/commit — окремий milestone, не seed довідників.
+Any additional local analysis uses the read-only parser with `IMPORTANT DISPATCH INFO` excluded
+**before its cells are read**, preferably the owner-run dry run with the shareable report of
+ADR 0010. Raw values never go to tool output, logs, Git or an external service. Fixtures get new
+names, phones, addresses, IDs and amounts independent of the original; renaming a company while
+keeping its real address / contacts is not allowed. Historical import / review / commit is a
+separate milestone, not a directory seed.
 
-## 14. Порядок реалізації: невеликі завершені зрізи
+## 14. Implementation order: small complete slices
 
-Кожний зріз: schema/migration → service/permissions → API → UI → tests → explicit
-demo → status. Не створювати runtime scaffolds усіх майбутніх модулів наперед.
-Номери нових Alembic revisions визначати від **фактичного head**, не припускати,
-що `0009` завжди вільний. Existing migrations не переписувати заднім числом.
+Every slice: schema / migration → service / permissions → API → UI → tests → explicit demo →
+status. Do not create runtime scaffolds of all future modules in advance. New Alembic revision
+numbers follow the **actual head**, never an assumed free number. Existing migrations are never
+rewritten.
 
-### R0 — Актуальний baseline і виправлення попереднього review
+### R0 — Current baseline and fixes from the previous review
 
-**Scope:** repo/docs, `shipments.py`, `users.py`, importer, shipment UI, tracking.
+**Scope:** repo / docs, `shipments.py`, `users.py`, importer, shipment UI, tracking.
 
-1. Read all spec/status/ADRs, перевірити actual branch/head/schema без secrets.
-2. Явно описати remaining Phase 1 gates; звірити код/локальну інсталяцію/hosted
-   окремо. Не повторювати bootstrap або seed без необхідності.
-3. Виправити dry-run `trip_groups` KeyError на порожньому рядку в SUM range,
-   додати synthetic regression; не читати реальні Excel для відтворення.
-4. Shipment dirty guard, status action without losing draft, canEditFields
-   окремо від canTransition/canViewHistory; existing delivered→closed UI bug.
-5. Зберегти стабільні cargo line/reference IDs; nested diff update замість
-   delete/recreate. Version conflict/retry тести, including cargo-stop reorder.
-6. Last-admin concurrency guard + versioned user edit; two concurrent transactions.
-7. Formal delivered/closed status не підміняти непідтвердженою доставкою; до execution
-   module позначити наявні ручні демо-стани й затвердити transition gates у ADR.
-   Не створювати fake actual events задля проходження перевірки.
-8. Tracking advance idempotency; стабільний route snapshot/revision сесії;
-   concurrent starts → controlled 409, а не generic database-unavailable.
-9. Прибрати 100-record truncation з selectors, додати active/inactive current
-   selected value; batching list/detail queries; shared command helper після
-   regression tests. Не вимагати великого rewrite заради DRY.
-10. Оновити README/status/data-dictionary/AGENTS: current facts окремо від історії.
+1. Read all spec / status / ADRs; check the actual branch / head / schema without secrets.
+2. Describe the remaining Phase 1 gates explicitly; check code, the local installation and the
+   hosted stand separately. Do not repeat bootstrap or seed without need.
+3. Fix the dry-run `trip_groups` KeyError on a blank row inside a SUM range with a synthetic
+   regression test; do not read real Excel to reproduce it.
+4. Shipment dirty guard, status actions without losing the draft, edit rights separate from
+   transition / history rights; the existing delivered → closed UI bug.
+5. Keep stable cargo line / reference IDs; a nested diff update instead of delete / recreate.
+   Version conflict / retry tests including cargo-stop reorder.
+6. Last-admin concurrency guard + versioned user edits; two concurrent transactions.
+7. Do not replace the formal delivered / closed status with an unconfirmed delivery; until the
+   execution module exists, mark manual demo states and record transition gates in an ADR. No fake
+   actual events to pass a check.
+8. Tracking advance idempotency; a stable route snapshot per session; concurrent starts → a
+   controlled 409, not a generic database-unavailable error.
+9. Remove the 100-record truncation from selectors and keep the current (also inactive) selected
+   value; batch list / detail queries; a shared command helper after regression tests.
+10. Update README / status / data dictionary / contributor guide: current facts separate from
+    history.
 
-**Gate:** backend/frontend checks; PostgreSQL migrations fresh+repeat+metadata;
-цільові regression/concurrency tests; жодних втрачених existing edits/IDs.
-Підсумки попереднього review — не готові виправлення і не passed checks R0.
+**Gate:** backend / frontend checks; PostgreSQL migrations fresh + repeat + metadata; targeted
+regression / concurrency tests; no lost existing edits / IDs.
 
-### R1 — Розділи довідників і site profiles (Phase 1 resources)
+### R1 — Directory sections and site profiles (Phase 1 resources)
 
-**Scope:** reference models/services/routes; additive site profile migrations;
-navigation/role-filtered parties; equipment form.
+**Scope:** reference models / services / routes; additive site-profile migrations; navigation /
+role-filtered parties; equipment form.
 
-- Company Fleet tabs Trucks/Drivers; Carriers/Brokers; Facilities; Warehouses &
-  Cross-docks; legacy views для other roles/cities/profile settings.
-- Extend locations typed site/warehouse profiles, ownership/fee mode, party links.
-- Основні truck fields cargo dimensions/payload; legacy gross/nominal hidden from
-  primary capacity UI, дані лишаються. Same-org composite links.
-- Search/sort/pagination/server filters; current record deep links preserved.
+- Company Fleet tabs Trucks / Drivers; Carriers / Brokers; Facilities; Warehouses & Cross-docks;
+  legacy views for other roles / cities / profile settings.
+- Typed site / warehouse profiles on locations, ownership / fee mode, party links.
+- Main truck fields: cargo dimensions / payload; legacy gross / nominal fields hidden from the
+  primary capacity UI while their data stays. Same-org composite links.
+- Search / sort / pagination / server filters; deep links to the current record are kept.
 
-**Gate:** same party дві ролі без дублів, same site кілька capabilities, unknown
-fields preserved, own/external та paid/free незалежні; legacy routes/records intact.
+**Gate:** the same party with two roles without duplicates, the same site with several
+capabilities, unknown fields preserved, own / external and paid / free independent; legacy routes /
+records intact.
 
-### R2 — Contacts і structured traits (Phase 1 resources)
+### R2 — Contacts and structured traits (Phase 1 resources)
 
-**Scope:** contact/feature models + migrations, typed schemas/catalog definitions,
-permission serializers, editor sections/search filters.
+**Scope:** contact / feature models + migrations, typed schemas / catalog definitions, permission
+serializers, editor sections / search filters.
 
-- Усі catalogs §5/6/8, primary/backup, POC, channel rules, counts.
-- Fields з різною семантикою — окремі typed controls, не 60 необмежених booleans.
-- Sensitive credentials scoped; audits без value leakage; date/source/notes.
-- Add/modify contact без auto-message actions; archive без втрати history.
+- All catalogs of §5 / 6 / 8, primary / backup, POC, channel rules, counts.
+- Fields with different meanings are separate typed controls, not 60 unconstrained booleans.
+- Scoped sensitive credentials; audits without value leakage; date / source / notes.
+- Add / modify contacts without automatic messaging; archiving keeps history.
 
-**Gate:** null/no/yes/count validation, exclusive flags, primary uniqueness,
-cross-org and read-only denial, sensitive fields absent from unauthorized responses.
+**Gate:** null / no / yes / count validation, exclusive flags, primary uniqueness, cross-org and
+read-only denial, sensitive fields absent from unauthorized responses.
 
-### R3 — Resource statuses і crew assignments (Phase 1 → Phase 4 boundary)
+### R3 — Resource statuses and crew assignments (Phase 1 → Phase 4 boundary)
 
-**Scope:** new resources domain service/router; migrations status events, crew
-intervals; separate projection; UI assignment dialog/history.
+**Scope:** a resources domain service / router; migrations for status events and crew intervals;
+a separate projection; UI assignment dialog / history.
 
-- SOLO/TRUE_TEAM, optional assignment, change/end, future vs current.
-- Driver duty vs vehicle movement vs service status; stale/as_of labels.
-- Interval conflicts serialized transactionally; commands idempotent/versioned.
-- Tractor/trailer coupling — окремий підзріз R3b; driver належить crew power unit,
-  cargo capacity береться з coupled trailer. Немає trip/local-task runtime, доки
-  відповідний Phase 4/6 milestone не почався.
+- SOLO / TRUE_TEAM, optional assignment, change / end, future vs current.
+- Driver duty vs vehicle movement vs service status; stale / as-of labels.
+- Interval conflicts serialized transactionally; commands idempotent / versioned.
+- Tractor / trailer coupling as sub-slice R3b; the driver belongs to the crew of the power unit and
+  cargo capacity comes from the coupled trailer. No trip / local-task runtime before its Phase 4 / 6
+  milestone.
 
-**Gate:** simultaneous assignment requests cannot double-book; two drivers on
-one TRUE_TEAM valid; three invalid; team rest/driving simultaneous valid;
-reassignment history and both cards agree; no fabricated shipment events.
+**Gate:** simultaneous assignment requests cannot double-book; two drivers on one TRUE_TEAM valid;
+three invalid; team resting / driving at the same time valid; reassignment history and both cards
+agree; no fabricated shipment events.
 
-### R4 — Synthetic directory pack і карта (Phase 1 acceptance)
+### R4 — Synthetic directory pack and map (Phase 1 acceptance)
 
-**Scope:** standalone explicit seed module + synthetic fixtures/manifest;
-map/geocoding storage separation; UI filters for dataset/demo clock.
+**Scope:** a standalone explicit seed module + synthetic fixtures / manifest; separation of map /
+geocoding storage; UI filters for the dataset / demo clock.
 
-- Створити §12.1–12.4 targets, contacts/traits/status fixtures після schemas R1–R3.
-- Dry-run/apply/verify §13; preservation test for edited existing fixture.
-- Map pins persist, source/precision labels, all 16 sites inspectable; no token
-  fallback separate from actual map gate; geocoder no-match/permission guards.
-- Own/external paid/free, carrier without drivers, unknown dimensions, two phones.
+- Create the §12.1–12.4 targets and contacts / traits / status fixtures after the R1–R3 schemas.
+- Dry run / apply / verify of §13; a preservation test for an edited existing fixture.
+- Map pins persist with source / precision labels; all 16 sites can be inspected; the no-token
+  fallback is separate from the actual map gate; geocoder no-match / permission guards.
+- Own / external, paid / free, a carrier without drivers, unknown dimensions, two phones.
 
-**Gate:** manifest complete, seed repeat no duplicates/overwrite; local UI tasks
-performed; coordinates persist; configured map renders; no raw Excel involved.
+**Gate:** manifest complete, a repeated seed creates no duplicates / overwrites; local UI tasks
+performed; coordinates persist; the configured map renders; no raw Excel involved.
 
-### R5 — Shipment scenario pack і resource requirements (Phase 2)
+### R5 — Shipment scenario pack and resource requirements (Phase 2)
 
-**Scope:** shipment requirements/carrier assignment migrations + service/API/UI;
-stable cargo identities from R0; scenario factory S01–S12.
+**Scope:** shipment requirements / carrier assignment migrations + service / API / UI; stable cargo
+identities from R0; scenario factory S01–S12.
 
-- Distance source/manual estimates, resource/carrier proposals, feature comparisons.
-- Multi-PU/DEL disjoint quantities, booking versus readiness, site restrictions.
-- Source/permissions/missing measures explicit; no operational trips/custody yet.
-- Store S09/S10 future workflow descriptions in fixture manifest; reference UI
-  shows planned warehouse path clearly, без удаваних receiving buttons.
+- Distance source / manual estimates, resource / carrier proposals, feature comparisons.
+- Multi-PU / DEL disjoint quantities, booking versus readiness, site restrictions.
+- Explicit source / permissions / missing measures; no operational trips / custody yet.
+- S09 / S10 future workflow descriptions live in the fixture manifest; the UI shows the planned
+  warehouse path clearly, without pretend receiving buttons.
 
-**Gate:** all 12 scenarios representable, intended blockers match §12.5,
-carrier-only assignment allowed as incomplete, no shipment duplication, no stock.
+**Gate:** all 12 scenarios representable, intended blockers match §12.5, a carrier-only assignment
+is allowed as incomplete, no shipment duplication, no stock.
 
-### R6 — Операційне виконання після foundation (master spec Phases 3–7)
+### R6 — Operational execution after the foundation (master spec Phases 3–7)
 
-Не реалізувати все як частину одного directory PR. Власні sequential gates:
+Not part of one directory change. Its own sequential gates:
 
-1. Phase 3: завершити importer staging/review/matching; local raw commit лише за
-   окремим reviewed selection, public fixtures не потребують historical import.
-   Якщо core synthetic demo рухається далі без historical import, явно зафіксувати
-   deferred gate й підставу; не називати Phase 3 завершеною.
-2. Phase 4: local task/transport legs/resource reservation без подвійного booking;
-   actual arrival/pickup commands, independent status histories.
-3. Phase 5: receipt/HU/inventory ledger; S09 expected→received; partial/hold.
-4. Phase 6: trip/stops/allocations, segment capacity, permissions, assigned crew,
-   manual planning first; S03/S09/S10 full route and disjoint cargo conservation.
-5. Phase 7: loading/dispatch/delivery/POD, confirmed actuals, exception recovery;
-   no automatic delivered from simulated GPS or crew status.
+1. Phase 3: finish importer staging / review / matching; a local raw commit only for a separately
+   reviewed selection; public fixtures need no historical import. If the synthetic demo moves on
+   without a historical import, record the deferred gate and its reason; do not call Phase 3 done.
+2. Phase 4: local tasks / transport legs / resource reservation without double booking; actual
+   arrival / pickup commands, independent status histories.
+3. Phase 5: receipt / HU / inventory ledger; S09 expected → received; partial / hold.
+4. Phase 6: trips / stops / allocations, segment capacity, permissions, assigned crew, manual
+   planning first; S03 / S09 / S10 full route and conservation of disjoint cargo.
+5. Phase 7: loading / dispatch / delivery / POD, confirmed actuals, exception recovery; never an
+   automatic delivered from simulated GPS or crew status.
 
-**Gate:** master T09/T14/T15/T26/T27/T33/T37 та golden E2E; склади/cross-docks
-стають operational тільки після цих доказів. Finance/optimizer/HOS integrations
-не додаються як нібито готові на цьому етапі.
+**Gate:** master T09 / T14 / T15 / T26 / T27 / T33 / T37 and the golden E2E; warehouses /
+cross-docks become operational only after this evidence. Finance / optimizer / HOS integrations are
+not added as if ready at this stage.
 
-## 15. API/UI контракт реалізації (PROPOSED)
+## 15. API / UI contract
 
 ### 15.1 API
 
-Зберегти `/api/v1` і current auth/CSRF/Origin/RBAC. Орієнтовні endpoints:
+Keep `/api/v1` and the current auth / CSRF / Origin / RBAC. Implemented endpoints:
 
-| API family | Дія / контракт |
+| API family | Action / contract |
 |---|---|
-| `/references/parties?role=BROKER|CARRIER` | Role filter + pagination/search; той самий party identity |
-| `/references/vehicles?ownership=COMPANY` / `/drivers` | Status/features/assignment filters; detail current crew/history |
-| `/facilities` / `/warehouses` | Profile view над location identity; create/update transaction includes location |
-| `/parties/{id}/contacts`, `/locations/{id}/contacts`, `/drivers/{id}/contacts` | Typed scoped relationships; versioned commands; per-field access |
-| `/feature-definitions?scope=vehicle|driver|party|location` | Server-provided labels/types/allowed values; client не визначає rules |
-| `/vehicles/{id}/features`, `/drivers/{id}/traits` | Validated aggregate update; enums/exclusivity/counts |
-| `/drivers/{id}/credentials` | Restricted endpoint + sanitized capability projection |
-| `/resources/crew-assignments` | Draft/plan, activate, reassign, end; version + Idempotency-Key |
-| `/vehicles/{id}/status-events`, `/drivers/{id}/status-events` | Explicit effective time/source/reason; corrections linked, history retained |
-| `/shipments/{id}/carrier-assignments` | Versioned responsibility history; optional external resource details |
-| `/shipments/{id}/resource-check` | Read-only proposed fit with issues; не actual dispatch |
+| `/directory/parties?role=BROKER\|CARRIER` | role filter + pagination / search / approval / tag filters; the same party identity |
+| `/directory/trucks`, `/directory/drivers` | ownership / status / features / assignment filters, `as_of` |
+| `/directory/sites?view=facilities\|warehouses` | profile view over the location identity; capability / ownership / fee filters |
+| `/locations/{id}/site-profile`, `/parties/{id}/profile` | versioned profile read / write |
+| `/contacts?owner=party:\|location:\|driver:`, `/contacts/{id}`, `/contact-links/{id}` | typed scoped relationships; versioned commands; per-role value access |
+| `/feature-definitions?scope=VEHICLE\|DRIVER\|PARTY\|LOCATION` | server-provided labels / types / allowed values; the client never defines rules |
+| `/traits?target=vehicle:\|driver:\|party:\|location:` | validated aggregate update; enums / exclusivity / counts |
+| `/drivers/{id}/credentials`, `/drivers/{id}/areas` | restricted endpoint + sanitized projection; city / state rules |
+| `/resources/crew-assignments` (+ `/activate`, `/end`, `/cancel`, `/reassign`) | draft / plan, activate, reassign, end; version + Idempotency-Key |
+| `/resources/status-events`, `/resources/{vehicles\|drivers}/{id}/state` | explicit effective time / source / reason; corrections linked, history retained |
+| `/resources/couplings` | tractor / trailer intervals |
+| `/resources/demo-clock` | dataset and `demo_as_of` of the synthetic pack |
+| `/shipments/{id}/requirements` | versioned load requirements |
+| `/shipments/{id}/carrier-assignments` (+ `/accept`, `/cancel`) | versioned responsibility history; optional external resource details |
+| `/shipments/{id}/resource-check` | read-only proposed fit with issues; not an actual dispatch |
 
-Lists server-paginated, sort allowlist, no unbounded `.all()` for entire history.
-DTO types генерувати з OpenAPI або перевіряти contract tests; не дублювати enums
-у непов'язаних UI literals. Сервіси володіють transactions, routers — validation/auth.
+Lists are server-paginated with a sort allowlist and no unbounded `.all()` over the whole history.
+Services own transactions; routers own validation / auth.
 
-Conflict/overlap/stale → 409 із structured code і дозволеними details; чужий org
-→ 404, unauthorized write → 403, invalid payload → 422. Domain constraint errors
-не маскувати всі під 503. Correlation ID без sensitive exception text.
-Replay idempotency має повторно перевіряти поточні permissions; response receipts
-не повинні повертати sensitive fields користувачу після зниження його прав.
+Conflict / overlap / stale → 409 with a structured code; another organization → 404; an
+unauthorized write → 403; an invalid payload → 422. Domain constraint errors are never masked as
+503. Correlation IDs without sensitive exception text. An idempotent replay re-checks current
+permissions; receipts never return sensitive fields to a user whose rights were reduced.
 
 ### 15.2 UI
 
-- Dense tables: saved URL filters, search по name/code/contact лише при дозволі;
-  columns cargo L×W×H, payload, service/movement, assigned crew, availability.
-- Drivers list: status, truck або Unassigned, Solo/Team, operating area, contact
-  action при дозволі; work authorization не в загальній таблиці.
-- Detail sections: Overview / Capabilities / Contacts / Assignments / History.
-  Site detail: Address & Map / Rules / Contacts; Warehouse: Ownership & Fees.
-- Shared dirty guard: menu, tab/entity change, browser Back/Forward, reload,
-  status/clone commands; conflict reload не стирає draft без явної дії.
-- Pickers із searchable paging, current inactive option visible, no first-100 trap.
-- Unknown/Unavailable/Unassigned різні тексти, не лише різний колір.
-- View-history не блокувати `fieldset disabled` для read-only users, якщо history
-  їм дозволена. Add/edit controls окремо від read-only controls.
-- Manual status update показує effective time/source. Team popup обирає двох
-  drivers і показує conflicts/availability до confirmation.
-- Empty/loading/error/retry/stale states; keyboard navigation; 390px viewport.
-- Operational fit explanations на мові UI, наприклад: `Liftgate required at
-  delivery`, `Driver avoids Laredo, TX`, `Payload unknown`, `Crew member missing`.
+- Dense tables with filters kept in the URL; search by name / code / contact only with permission;
+  columns cargo L×W×H, payload, service / movement, assigned crew, availability.
+- Drivers list: status, truck or Unassigned, Solo / Team, operating scope, avoided areas; work
+  authorization never in the general table.
+- Detail sections: Overview / Capabilities / Contacts / Assignments / History. Site detail:
+  Address & Map / Rules / Contacts; Warehouse: Ownership & Fees.
+- Shared dirty guard: menu, tab / entity change, browser Back / Forward, reload, status / clone
+  commands; a conflict reload never wipes a draft without an explicit action.
+- Pickers with searchable paging, the current inactive option visible, no first-100 trap.
+- Unknown / Unavailable / Unassigned are different texts, not only different colours.
+- Viewing history is not blocked by a disabled fieldset for read-only users when history is
+  allowed. Add / edit controls are separate from read-only controls.
+- A manual status update shows its effective time / source. The team dialog chooses two drivers and
+  shows conflicts / availability before confirmation.
+- Empty / loading / error / retry / stale states; keyboard navigation; a 390 px viewport.
+- Operational fit explanations in UI language, for example `Liftgate required at delivery`,
+  `Driver avoids Laredo, TX`, `Payload unknown`, `Crew member missing`.
 
 ## 16. Acceptance matrix
 
-Тести виконувати на синтетичних даних, real PostgreSQL для relational/concurrent
-gates. Кожен ID нижче має бути посиланням на test/manual evidence у status після
-реалізації. Наявний зелений baseline не означає, що ці нові gates пройдені.
+Tests run on synthetic data, on real PostgreSQL for relational / concurrent gates. Every ID links to
+test or manual evidence in the [implementation status](IMPLEMENTATION_STATUS.md). An existing green
+baseline does not mean these gates passed.
 
-| ID | Перевірка | Очікування |
+| ID | Check | Expectation |
 |---|---|---|
-| R-T01 | Read-only vs Dispatcher vs Admin, чужий org UUID | Server-side denial/redaction; не тільки hidden button |
-| R-T02 | BROKER+CARRIER party | Дві role views, одна identity, спільні contacts без duplication |
-| R-T03 | FACILITY+WAREHOUSE+CROSS_DOCK site | Один location, independent capabilities, без stock |
-| R-T04 | COMPANY+PAID і EXTERNAL+FREE warehouse | Обидва допустимі; fee amount unknown stays null |
-| R-T05 | Driver без vehicle / vehicle без driver | Зберігаються, видимий Unassigned |
-| R-T06 | Два drivers на одній машині | TRUE_TEAM valid; SOLO invalid із двома |
-| R-T07 | Team із duplicate driver / 3 drivers / 1 driver при activation | 422/409; draft з missing crew явно incomplete |
-| R-T08 | Driver одночасно на двох machines | Один commit, інший conflict; real concurrent PG test |
-| R-T09 | Два crew groups на одну машину | Overlap blocked; adjacent intervals allowed |
-| R-T10 | Future assignment / actual activation | Future не змінює current/status; activation окрема команда |
-| R-T11 | Reassign + retry | One change, old interval retained, обидві картки узгоджені |
-| R-T12 | Vehicle in transit; один team driver resting | Valid; другого driver duty не переписано |
-| R-T13 | Vehicle maintenance | Нове confirmed use blocked; history/old crew не стерто |
-| R-T14 | Null payload/dimensions / nominal length only | Draft allowed; fit UNKNOWN, не inferred capacity |
-| R-T15 | V11 tractor + V12 trailer | Cargo measures тільки від trailer; немає сумування двох capacities |
-| R-T16 | Straps Yes/No/Unknown + count | Cross-field rules §5; null != 0 |
-| R-T17 | Hard/soft, good/bad tracking, exclusive channels | Typed alternatives; invalid combination rejected |
-| R-T18 | D01 два phones / deactivate primary | Identity unchanged, backup preserved, explicit new primary |
-| R-T19 | Sensitive driver fields | Відсутні у unauthorized detail/list/search/receipts/export/logs |
-| R-T20 | POC-only site без designated contact | Completeness issue; corrected після додавання POC |
-| R-T21 | D08 to Laredo/El Paso vs Dallas | Area conflict для зазначених міст; не весь TX; transit UNKNOWN |
-| R-T22 | Tracking-required broker + simulator | Real-tracking requirement не satisfied; visible simulated source |
-| R-T23 | 2 PU→1 DEL / 1 PU→2 DEL | Один shipment, disjoint cargo mapping, totals без подвоєння |
-| R-T24 | Shipment notes edit | Existing cargo/ref IDs не змінюються |
-| R-T25 | Unsaved shipment → status/navigation/history back | No silent loss; confirmation/save flow |
-| R-T26 | Contracted carrier без driver/truck | Incomplete responsibility assignment допустимий, null preserved |
-| R-T27 | External resource іншого carrier/org | Link rejected |
-| R-T28 | S09/S10 warehouse plan | Не створює receipt/inventory/fees; phase-gated execution |
-| R-T29 | Map seeded 16 sites → refresh | Coordinates/source/precision persist, markers inspectable |
-| R-T30 | Fake address no geocode result | No fake success; authored point clearly separate |
-| R-T31 | Temporary geocode result → save | Block persistence unless permitted storage path; no paid auto-enable |
-| R-T32 | 101-й broker/location/vehicle | Picker знаходить і обирає; inactive linked option visible |
-| R-T33 | Seed twice + edited fixture | No duplicates, no overwrite, manifest reports divergence |
+| R-T01 | Read-only vs Dispatcher vs Admin, another organization's UUID | Server-side denial / redaction; not only a hidden button |
+| R-T02 | BROKER + CARRIER party | Two role views, one identity, shared contacts without duplication |
+| R-T03 | FACILITY + WAREHOUSE + CROSS_DOCK site | One location, independent capabilities, no stock |
+| R-T04 | COMPANY + PAID and EXTERNAL + FREE warehouse | Both allowed; an unknown fee amount stays null |
+| R-T05 | Driver without a vehicle / vehicle without a driver | Kept, Unassigned visible |
+| R-T06 | Two drivers on one vehicle | TRUE_TEAM valid; SOLO with two invalid |
+| R-T07 | Team with a duplicate driver / 3 drivers / 1 driver at activation | 422 / 409; a draft with a missing crew member explicitly incomplete |
+| R-T08 | One driver on two vehicles at once | One commit, the other a conflict; real concurrent PG test |
+| R-T09 | Two crew groups on one vehicle | Overlap blocked; adjacent intervals allowed |
+| R-T10 | Future assignment / actual activation | The future does not change current / status; activation is a separate command |
+| R-T11 | Reassign + retry | One change, the old interval kept, both cards agree |
+| R-T12 | Vehicle in transit; one team driver resting | Valid; the other driver's duty is not rewritten |
+| R-T13 | Vehicle maintenance | New confirmed use blocked; history / old crew not erased |
+| R-T14 | Null payload / dimensions / nominal length only | Draft allowed; fit UNKNOWN, no inferred capacity |
+| R-T15 | V11 tractor + V12 trailer | Cargo measures only from the trailer; no sum of two capacities |
+| R-T16 | Straps Yes / No / Unknown + count | Cross-field rules of §5; null ≠ 0 |
+| R-T17 | Hard / soft, good / bad tracking, exclusive channels | Typed alternatives; invalid combinations rejected |
+| R-T18 | D01 two phones / deactivate the primary | Identity unchanged, backup kept, explicit new primary |
+| R-T19 | Sensitive driver fields | Absent from unauthorized detail / list / search / receipts / export / logs |
+| R-T20 | POC-only site without a designated contact | Completeness issue; corrected after adding a POC |
+| R-T21 | D08 to Laredo / El Paso vs Dallas | Area conflict for the listed cities; not the whole of TX; transit UNKNOWN |
+| R-T22 | Tracking-required broker + simulator | The real-tracking requirement is not satisfied; the simulated source is visible |
+| R-T23 | 2 PU → 1 DEL / 1 PU → 2 DEL | One shipment, disjoint cargo mapping, totals without doubling |
+| R-T24 | Shipment notes edit | Existing cargo / ref IDs unchanged |
+| R-T25 | Unsaved shipment → status / navigation / history back | No silent loss; confirmation / save flow |
+| R-T26 | Contracted carrier without driver / truck | An incomplete responsibility assignment is allowed, null kept |
+| R-T27 | External resource of another carrier / organization | Link rejected |
+| R-T28 | S09 / S10 warehouse plan | Creates no receipt / inventory / fees; phase-gated execution |
+| R-T29 | Map seeded with 16 sites → refresh | Coordinates / source / precision persist, markers inspectable |
+| R-T30 | Fake address without a geocode result | No fake success; the authored point clearly separate |
+| R-T31 | Temporary geocode result → save | Persistence blocked unless a permitted storage path; no paid auto-enable |
+| R-T32 | The 101st broker / location / vehicle | The picker finds and selects it; an inactive linked option stays visible |
+| R-T33 | Seed twice + an edited fixture | No duplicates, no overwrite, the manifest reports divergence |
 | R-T34 | Seed dry run / non-demo environment | Zero writes / guarded refusal, no credentials output |
-| R-T35 | SUM із порожнім рядком | Dry-run report без KeyError, raw file not modified |
-| R-T36 | Two admins demote each other concurrently | ≥1 active admin залишається |
-| R-T37 | Tracking advance retry / route edit | One step per key; session route stable/revision explicit |
-| R-T38 | Archive resource/contact | Historical links preserved; current commitments handled explicitly |
-| R-T39 | Fresh migrations + repeated upgrade + metadata compare | Actual PostgreSQL pass; no startup create_all/reset |
-| R-T40 | Main UI desktop + 390px + keyboard | Core forms/filter/assignment/contact/history usable |
-| R-T41 | Fixture demo_as_of vs wall clock | Consistent current crew/list dates; sessions still real UTC |
-| R-T42 | S12 invalid geometry/unknown weight/not-approved broker | Correct separate issues; save draft allowed |
+| R-T35 | SUM with a blank row | Dry-run report without a KeyError, raw file not modified |
+| R-T36 | Two admins demote each other concurrently | At least one active admin remains |
+| R-T37 | Tracking advance retry / route edit | One step per key; the session route stable / revision explicit |
+| R-T38 | Archive a resource / contact | Historical links kept; current commitments handled explicitly |
+| R-T39 | Fresh migrations + repeated upgrade + metadata compare | Actual PostgreSQL pass; no start-up create_all / reset |
+| R-T40 | Main UI desktop + 390 px + keyboard | Core forms / filters / assignment / contacts / history usable |
+| R-T41 | Fixture `demo_as_of` vs wall clock | Consistent current crew / list dates; sessions still real UTC |
+| R-T42 | S12 invalid geometry / unknown weight / not-approved broker | Correct separate issues; saving a draft allowed |
 
-Required commands per implementation milestone: backend Ruff check/format,
-mypy, targeted + regression pytest; frontend lint/typecheck/test/build;
-real PostgreSQL migration/integrity gate; browser E2E for new user flows.
-Skipped/not run must remain explicitly skipped/not run. Performance comparison
-use representative synthetic data + query counts, не вигадані latency promises.
+Required checks per milestone: backend Ruff check / format, mypy, targeted + regression pytest;
+frontend lint / typecheck / test / build; a real PostgreSQL migration / integrity gate; browser
+checks of new user flows. Skipped / not-run checks stay explicitly skipped / not run. Performance
+comparisons use representative synthetic data and query counts, never invented latency promises.
 
-## 17. Додаткові корисні можливості (PROPOSED, після основного scope)
+## 17. Further useful features (PROPOSED, after the main scope)
 
-1. Availability until/from та dated maintenance reason; без вигаданого HOS engine.
-2. Expiring credential reminders у самому UI; жодних автоматичних повідомлень.
-3. Saved views: `Unassigned trucks`, `Drivers resting`, `Liftgate available`,
-   `Team ready`, `Needs profile review`, `POC missing`, `Warehouse fees unknown`.
-4. Facility opening hours/appointment timezone, parking/overnight access, gate
-   instructions; unknown hours не означають 24/7.
-5. Site service-time estimates окремо для load/unload, actual dwell later.
-6. Equipment count checklist перед виїздом, dated evidence; не auto dispatch.
-7. User-visible change history та freshness review dates для subjective tags.
-8. Clone reference profile як нова identity без копіювання перевіреності,
-   actual statuses, sensitive documents або active assignments.
+1. Availability until / from and a dated maintenance reason; no invented HOS engine.
+2. Expiring credential reminders inside the UI; no automatic messages.
+3. Saved views: `Unassigned trucks`, `Drivers resting`, `Liftgate available`, `Team ready`,
+   `Needs profile review`, `POC missing`, `Warehouse fees unknown`.
+4. Facility opening hours / appointment timezone, parking / overnight access, gate instructions;
+   unknown hours never mean 24/7.
+5. Site service-time estimates separately for loading / unloading, actual dwell later.
+6. An equipment count checklist before departure with dated evidence; no automatic dispatch.
+7. User-visible change history and freshness review dates for subjective tags.
+8. Clone a reference profile as a new identity without copying verification, actual statuses,
+   sensitive documents or active assignments.
 
-Ці доповнення не є причиною відкласти R1–R5 або непомітно розширити їхній scope.
+These additions are no reason to postpone R1–R5 or to widen their scope silently.
 
-## 18. Відкриті рішення та safe defaults
+## 18. Open decisions and safe defaults
 
-| Питання | Default до уточнення |
+| Question | Default until clarified |
 |---|---|
-| Local radius / long-haul minimum miles | null; displayed preference, threshold comparison UNKNOWN |
-| Повний список border areas / radius / transit | Явні El Paso/Laredo + user-editable city list; transit UNKNOWN |
-| Чи broker/site tags мають блокувати конкретний action | Hardness тільки явно задана policy; subjective tags warning |
-| Точний зміст No extra / Highway only поза demo | Запропоновані §8 labels + notes; no automatic financial/onboarding integration |
-| Role access до sensitive driver fields і contacts | Proposed §9 matrix; реалізувати explicit policy, не public defaults |
-| Реальні документаційні/regulatory вимоги | Не визначати через demo flags; окремий assessed workflow |
-| Existing Mapbox account storage/billing configuration | Authored demo pins; no permanent API mode auto-enable |
-| Cross-owner crew assignment exceptions | Не активувати без explicit operational agreement |
-| Historical import phase deferred for synthetic workflow | Записати gate decision перед R6, не оголошувати виконаним |
+| Local radius / long-haul minimum miles | null; the preference is shown, a threshold comparison is UNKNOWN |
+| Full list of border areas / radius / transit | Explicit El Paso / Laredo + a user-editable city list; transit UNKNOWN |
+| Whether broker / site tags block a specific action | Hardness only from an explicit policy; subjective tags are warnings |
+| Exact meaning of No extra / Highway only beyond the demo | The §8 labels + notes; no automatic financial / onboarding integration |
+| Role access to sensitive driver fields and contacts | The §9 matrix; an explicit policy, no public defaults |
+| Real documentation / regulatory requirements | Never defined by demo flags; a separate assessed workflow |
+| Existing Mapbox account storage / billing configuration | Authored demo pins; no permanent API mode auto-enabled |
+| Cross-owner crew assignment exceptions | Not activated without an explicit operational agreement |
+| Historical import phase deferred for the synthetic workflow | Record the gate decision before R6; never declare it done |
 
-POC-only та No border areas **вже уточнені власницею**, повторно не запитувати
-їхнє основне значення. Немає потреби запитувати дозвіл на локальні dependency
-downloads повторно. Реальні інтеграції/повідомлення/дані — окремі дозволи.
+POC only and No border areas **are already clarified by the owner**; do not ask about their core
+meaning again. Local dependency downloads need no new permission. Real integrations / messages /
+data need separate permissions.
 
-## 19. Готовий prompt для агента реалізації
+## 19. Implementation brief
 
 ```text
-Read AGENTS.md, the entire docs/TMS_MASTER_SPEC.md, README.md,
+Read CONTRIBUTING.md, the entire docs/TMS_MASTER_SPEC.md, README.md,
 docs/IMPLEMENTATION_STATUS.md, all docs/decisions/, and
 docs/RESOURCE_DIRECTORY_DEVELOPMENT_PLAN.md.
 Implement the next unfinished R0–R5 slice of the resource-directory plan.
-Start by inspecting current code and actual DB revision without printing secrets.
+Start by inspecting current code and the actual DB revision without printing secrets.
 Explicitly review remaining Phase 1 gates. Preserve existing functions, IDs,
 records, edits and credentials; no reset, destructive migration, automatic seed,
 historical import, deployment or external messaging.

@@ -1,22 +1,23 @@
-# ADR 0002 — Межі сутностей та identity
+# ADR 0002 — Entity and identity boundaries
 
-Дата: 2026-12-15. Статус: **CONFIRMED invariants (§0.2); PROPOSED schema (§6)**.
+Date: 2026-12-15. Status: **CONFIRMED invariants (spec §0.2); PROPOSED schema (spec §6)**.
 
-Commercial shipment має references, parties та commercial terms. Його stops
-описують зобов'язання. Cargo line/HU описують фізичний вантаж; transportation leg
-описує рух. Local task може існувати без shipment (maintenance), а warehouse
-receipt фіксує actual приймання. Inventory — проєкція movement ledger.
-Outbound trip має власні stops і allocations конкретних HU/кількостей.
-Trip, trailer та shipment не взаємозамінні. Direct delivery не створює receipt.
+A commercial shipment has references, parties and commercial terms; its stops describe
+obligations. Cargo lines / handling units describe physical freight; a transportation leg
+describes movement. A local task may exist without a shipment (maintenance), and a
+warehouse receipt records the actual receiving. Inventory is a projection of the movement
+ledger. An outbound trip has its own stops and allocations of specific handling units /
+quantities. Trip, trailer and shipment are not interchangeable. A direct delivery creates
+no receipt.
 
-UUID — внутрішня технічна identity. Source reference зберігається рядком разом
-з raw value, issuer/account scope і provenance; six-digit token не є доказом
-глобальної унікальності. O06 залишається OPEN. Немає автоматичного merge.
-Повторні PU rows не означають окремий shipment або дозвіл сумувати rate/weight.
+UUIDs are the internal technical identity. A source reference is stored as a string with
+its raw value, issuer / account scope and provenance; a six-digit token does not prove
+global uniqueness. O06 remains OPEN. There is no automatic merge. Repeated pickup rows do
+not mean separate shipments and do not allow summing rate or weight.
 
-Перший baseline створює тільки organizations; operational schema не заморожена.
-Майбутні зв'язки перевірятимуть organization scope через composite constraints
-та server-side authorization. Unknown measures/permissions залишаються null/
-UNKNOWN; expected/received/loaded/delivered мають незалежні події.
+The first baseline creates only organizations; the operational schema is not frozen.
+Future links check organization scope with composite constraints and server-side
+authorization. Unknown measures and permissions stay null / UNKNOWN; expected, received,
+loaded and delivered are independent events.
 
-Це архітектурний контракт, не доказ реалізації shipment чи custody workflow.
+This is an architectural contract, not evidence that shipment or custody workflows exist.
