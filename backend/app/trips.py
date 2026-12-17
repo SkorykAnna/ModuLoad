@@ -431,6 +431,14 @@ def update_trip(
             )
         if payload.status == "DISPATCHED" and not (trip.driver_id and trip.vehicle_id):
             raise ApiError(422, "NOT_READY", "Assign a driver and a truck before dispatch.")
+        if payload.status == "DISPATCHED" and trip.plan_state == "DRAFT":
+            raise ApiError(
+                409, "PLAN_NOT_PUBLISHED", "Publish the load plan before dispatching this trip."
+            )
+        if payload.status == "CANCELLED":
+            from app.trip_plans import release_trip_reservations
+
+            release_trip_reservations(session, trip, f"Trip {trip.trip_number} cancelled")
         trip.status = payload.status
     if trip.status in OPEN_TRIP:
         check_resources(

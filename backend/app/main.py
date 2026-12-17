@@ -24,6 +24,7 @@ from app.road_routes import router as road_router
 from app.scenarios import router as scenarios_router
 from app.shipments import router as shipments_router
 from app.tracking import router as tracking_router
+from app.trip_plans import router as trip_plans_router
 from app.trips import router as trips_router
 from app.users import router as users_router
 from app.warehouse import router as warehouse_router
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(scenarios_router)
     application.include_router(local_dispatch_router)
     application.include_router(warehouse_router)
+    application.include_router(trip_plans_router)
 
     @application.exception_handler(ApiError)
     async def api_error(request: Request, error: ApiError) -> JSONResponse:

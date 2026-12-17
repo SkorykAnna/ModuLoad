@@ -52,6 +52,9 @@ class Trip(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     # Total miles of the truck run (manual or route); driver per-mile pay uses this.
     miles: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
+    # Load plan (R6 step 4): NONE (legacy shipment list only), DRAFT or PUBLISHED.
+    plan_state: Mapped[str] = mapped_column(String(10), server_default="NONE")
+    plan_revision: Mapped[int] = mapped_column(Integer, server_default="0")
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -72,6 +75,8 @@ class Trip(Base):
         CheckConstraint(_in("status", TRIP_STATUSES), name="status_valid"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("miles IS NULL OR miles >= 0", name="miles_not_negative"),
+        CheckConstraint("plan_state IN ('NONE', 'DRAFT', 'PUBLISHED')", name="plan_state_valid"),
+        CheckConstraint("plan_revision >= 0", name="plan_revision_valid"),
     )
 
 

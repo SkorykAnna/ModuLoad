@@ -6,6 +6,7 @@ from app.db import (  # noqa: F401 — register metadata
     directory_models,
     inventory_models,
     operation_models,
+    plan_models,
     reference_models,
     scenario_models,
     shipment_models,

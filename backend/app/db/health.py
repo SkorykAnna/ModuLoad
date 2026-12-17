@@ -4,7 +4,7 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from app.config import Settings
 
-SCHEMA_REVISION = "0016_inventory"
+SCHEMA_REVISION = "0017_trip_plans"
 
 
 def build_engine(settings: Settings) -> Engine | None:

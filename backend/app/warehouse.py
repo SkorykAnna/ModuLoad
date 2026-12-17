@@ -666,6 +666,16 @@ def release(
     session.refresh(reservation)
     if reservation.state != "ACTIVE":
         raise ApiError(409, "ALREADY_RELEASED", "This reservation was already released.")
+    from app.db.plan_models import TripAllocation
+
+    if session.scalar(
+        select(TripAllocation.id).where(TripAllocation.reservation_id == reservation.id)
+    ):
+        raise ApiError(
+            409,
+            "RESERVED_FOR_TRIP",
+            "This freight is allocated to a trip plan. Remove it from the trip instead.",
+        )
     reservation.state = "RELEASED"
     reservation.released_at = datetime.now(UTC)
     reservation.release_reason = payload.reason
