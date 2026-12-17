@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
+from app.db.inventory_models import WarehouseReceipt
 from app.db.operation_models import TransportLeg
 from app.db.reference_models import AuditEvent, Location, Party
 from app.db.session import Database
@@ -560,6 +561,12 @@ def write_children(
         session.scalars(
             select(TransportLeg.cargo_line_id).where(TransportLeg.shipment_id == shipment.id)
         )
+    ) | set(
+        session.scalars(
+            select(WarehouseReceipt.cargo_line_id).where(
+                WarehouseReceipt.shipment_id == shipment.id
+            )
+        )
     )
     for line_id in used_lines:
         planned = next((c for c in payload.cargo_lines if c.id == line_id), None)
@@ -578,7 +585,8 @@ def write_children(
             raise ApiError(
                 409,
                 "CARGO_IN_USE",
-                "Cargo used by local tasks keeps its quantity, unit and stop links. "
+                "Cargo used by local tasks or received in a warehouse keeps its quantity, "
+                "unit and stop links. "
                 "Record corrections through the operational workflow.",
             )
     for line_id, old_line in lines.items():
