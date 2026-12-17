@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
+from app.db.inventory_models import WarehouseReceipt
+from app.db.operation_models import TransportLeg
 from app.db.reference_models import AuditEvent, Location, Party
 from app.db.session import Database
 from app.db.shipment_models import (
@@ -28,6 +30,7 @@ from app.db.shipment_models import (
 )
 from app.errors import ApiError
 from app.permissions import can_write
+from app.scheduling import lock_schedule
 
 router = APIRouter(prefix="/api/v1/shipments", tags=["Shipments"])
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -312,7 +315,7 @@ def duplicates(session: Session, shipment: Shipment) -> list[dict[str, object]]:
 
 
 def iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
+    return (value.astimezone(UTC) if value.tzinfo else value).isoformat() if value else None
 
 
 def appointment_out(appointment: Appointment | None, revisions: int) -> dict[str, object] | None:
@@ -554,6 +557,38 @@ def write_children(
             409, "STOP_REMOVAL_LOCKED", "Stops can be removed only while the shipment is a draft."
         )
     kept_lines = {c.id for c in payload.cargo_lines if c.id}
+    used_lines = set(
+        session.scalars(
+            select(TransportLeg.cargo_line_id).where(TransportLeg.shipment_id == shipment.id)
+        )
+    ) | set(
+        session.scalars(
+            select(WarehouseReceipt.cargo_line_id).where(
+                WarehouseReceipt.shipment_id == shipment.id
+            )
+        )
+    )
+    for line_id in used_lines:
+        planned = next((c for c in payload.cargo_lines if c.id == line_id), None)
+        previous = lines[line_id]
+        if (
+            planned is None
+            or any(
+                getattr(planned, field) != getattr(previous, field)
+                for field in ("quantity", "quantity_unit")
+            )
+            or (
+                payload.stops[planned.pickup_stop].id != previous.pickup_stop_id
+                or payload.stops[planned.delivery_stop].id != previous.delivery_stop_id
+            )
+        ):
+            raise ApiError(
+                409,
+                "CARGO_IN_USE",
+                "Cargo used by local tasks or received in a warehouse keeps its quantity, "
+                "unit and stop links. "
+                "Record corrections through the operational workflow.",
+            )
     for line_id, old_line in lines.items():
         if line_id not in kept_lines:
             session.delete(old_line)
@@ -873,6 +908,7 @@ def update_shipment(
     stored = run_command(session, principal, request, key, payload.model_dump(mode="json"))
     if stored is not None:
         return stored
+    lock_schedule(session, principal.organization_id)
     shipment = locked(session, principal, shipment_id)
     if payload.version != shipment.version:
         raise ApiError(

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
+import { TripExecutionPanel } from './TripExecutionPanel';
+import { TripPlanPanel } from './TripPlanPanel';
 import { canWrite } from '../app/permissions';
 import { COMMITMENT, number, REASONS, share, TRIP_NEXT, TRIP_STATUS, type Trip } from './tripModel';
 
@@ -174,7 +176,10 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
       </form>}
     </section>
 
-    <section className="panel"><div className="panel-heading"><h2>Stops in time order</h2></div>
+    <TripPlanPanel key={`${trip.id}:${trip.status}`} tripId={trip.id} identity={identity} writable={writable} onChanged={() => { request<Trip>(`/trips/${id}`).then(setTrip).catch(problem => setError(errorMessage(problem))); }} />
+    <TripExecutionPanel tripId={trip.id} identity={identity} writable={writable} revision={trip.version} onChanged={() => { request<Trip>(`/trips/${id}`).then(setTrip).catch(problem => setError(errorMessage(problem))); }} />
+
+    <section className="panel"><div className="panel-heading"><h2>Shipment stops in time order</h2></div>
       <ol className="trip-stops">{trip.stops.map((stop, index) => <li key={index} className={stop.commitment === 'TENTATIVE' ? 'tentative-row' : ''}>
         <span className={`stop-badge ${stop.stop_type === 'PICKUP' ? 'pu' : 'del'}`}>{stop.stop_type === 'PICKUP' ? 'PU' : 'DEL'}</span>
         <span><strong>{stop.place ?? 'Unknown place'}</strong>{stop.city ? ` · ${stop.city}` : ''}<br /><small>{stop.shipment_ref} · {when(stop.appointment_utc)}{stop.commitment === 'TENTATIVE' ? ' · planned' : ''}</small></span>

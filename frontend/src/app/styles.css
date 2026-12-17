@@ -433,3 +433,11 @@ label.inline select { width: auto; }
   .form-grid label.wide { grid-column: auto; }
 }
 .tone-neutral { color: var(--ml-text); }
+
+/* Warehouse (plan R6 step 3) */
+.field-hint { color: var(--ml-muted); font-size: 13px; }
+.page-intro { color: var(--ml-muted); max-width: 72ch; }
+.two-column { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+tr.row-selected td { background: var(--ml-primary-soft); }
+.inline-check { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; }
+.error-text { color: var(--ml-danger-text, #A12C2C); }

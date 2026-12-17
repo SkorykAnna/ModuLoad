@@ -30,6 +30,7 @@ from app.db.directory_models import (
     ResourceStatusEvent,
     VehicleCoupling,
 )
+from app.db.operation_models import LocalTask
 from app.db.reference_models import AuditEvent, Driver, Party, Vehicle
 from app.db.session import Database
 from app.errors import ApiError
@@ -360,7 +361,7 @@ def demo_clock(principal: CurrentUser, session: Database) -> dict[str, Any]:
         return {"dataset": None, "demo_as_of": None, "base_date": None}
     return {
         "dataset": row.dataset,
-        "demo_as_of": row.demo_as_of.isoformat(),
+        "demo_as_of": row.demo_as_of.astimezone(UTC).isoformat(),
         "base_date": row.base_date.isoformat(),
     }
 
@@ -810,6 +811,16 @@ def reassign_crew(
 
 def has_commitments(session: Session, kind: str, record_id: UUID) -> bool:
     """Archiving an assigned truck or driver must not silently break its crew."""
+    if kind in {"vehicles", "drivers"}:
+        column = LocalTask.vehicle_id if kind == "vehicles" else LocalTask.driver_id
+        if session.scalar(
+            select(LocalTask.id)
+            .where(
+                column == record_id, LocalTask.state.in_(("ASSIGNED", "DISPATCHED", "IN_PROGRESS"))
+            )
+            .limit(1)
+        ):
+            return True
     if kind == "vehicles":
         return bool(
             session.scalar(

@@ -6,7 +6,7 @@ const names = new Map<string, RecordData>();
 export const rememberRecord = (record: RecordData) => { names.set(record.id, record); };
 
 /** Load the records a form already points at (inactive ones included), by ID. */
-export function useRecords(kind: 'parties' | 'locations', ids: string[]): Map<string, RecordData> {
+export function useRecords(kind: 'parties' | 'locations' | 'drivers' | 'vehicles', ids: string[]): Map<string, RecordData> {
   const [, setVersion] = useState(0);
   const wanted = [...new Set(ids.filter(Boolean))].sort().join(',');
   useEffect(() => {
@@ -25,7 +25,7 @@ export function useRecords(kind: 'parties' | 'locations', ids: string[]): Map<st
  * page only. The current value is loaded by ID, so an inactive record still shows its name.
  */
 export function SearchSelect({ kind, value, onChange, emptyLabel, label, disabled }: {
-  kind: 'parties' | 'locations'; value: string; onChange: (id: string) => void;
+  kind: 'parties' | 'locations' | 'drivers' | 'vehicles'; value: string; onChange: (id: string) => void;
   emptyLabel: string; label: string; disabled?: boolean;
 }) {
   useRecords(kind, [value]);

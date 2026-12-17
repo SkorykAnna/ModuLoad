@@ -20,8 +20,9 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
   await page.goto('/');
   await signIn(page, 'demo.admin');
   try {
-    await expect(page.getByRole('heading', { name: 'Welcome to ModuLoad' })).toBeVisible();
-    await page.getByRole('navigation').getByRole('button', { name: 'Parties', exact: true }).click();
+    await expect(page.getByRole('navigation')).toBeVisible();
+    await page.getByText('Settings & all records', { exact: true }).click();
+    await page.getByRole('navigation').getByRole('button', { name: 'All parties', exact: true }).click();
     await page.getByRole('button', { name: 'New party', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     await page.getByRole('button', { name: 'Save record', exact: true }).click();
@@ -46,13 +47,13 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
     await page.screenshot({ path: path.join(local, 'screenshots/moduload-equipment.png'), fullPage: true });
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await signIn(page, 'demo.viewer');
-    await page.getByRole('navigation').getByRole('button', { name: 'Parties', exact: true }).click();
+    await page.getByRole('navigation').getByRole('button', { name: 'All parties', exact: true }).click();
     await expect(page.getByRole('button', { name: 'New party', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Open Aster Freight Demo', exact: true }).click();
     await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('readonly', '');
     await expect(page.getByRole('button', { name: 'Save record', exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('navigation').getByRole('button', { name: 'Locations', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'All locations', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally {
     if (recordId) {
