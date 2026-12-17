@@ -284,8 +284,8 @@ def done(
 
 def leg_progress(session: Session, legs: list[TransportLeg]) -> dict[UUID, dict[str, Decimal]]:
     ids = [leg.id for leg in legs]
-    picked: dict[UUID, Decimal] = {}
-    received: dict[UUID, Decimal] = {}
+    picked: dict[UUID | None, Decimal | None] = {}
+    received: dict[UUID | None, Decimal | None] = {}
     if ids:
         picked = dict(
             session.execute(

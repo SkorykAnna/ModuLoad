@@ -63,14 +63,13 @@ def test_partial_receipt_reservations_release_and_damage_hold(workspace):
         ("6.00", "0.00", "6.00")
     ]
     # Received 4 of the 6 picked up: 4 available, 2 still waiting.
-    first = post(client, "/api/v1/warehouse/receipts", headers,
-                 receipt(shipment, cargo, leg_id, "4"), "receive-4")  # fmt: skip
+    four = receipt(shipment, cargo, leg_id, "4")
+    first = post(client, "/api/v1/warehouse/receipts", headers, four, "receive-4")
     assert first.status_code == 201, first.text
     unit = first.json()
     assert unit["label"].startswith("HU-") and unit["bin"] == "1-A"
     assert (unit["on_hand"], unit["available"], unit["hold"]) == ("4.00", "4.00", "0.00")
-    again = post(client, "/api/v1/warehouse/receipts", headers,
-                 receipt(shipment, cargo, leg_id, "4"), "receive-4")  # fmt: skip
+    again = post(client, "/api/v1/warehouse/receipts", headers, four, "receive-4")
     assert again.json() == unit
     waiting = client.get(f"/api/v1/warehouse/expected?facility_id={facility}").json()["items"]
     assert waiting[0]["ready_to_receive"] == "2.00"
