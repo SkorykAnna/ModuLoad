@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page, type RecordData } from '../api/client';
 import { navigate, type Route } from '../app/navigation';
+import { TripExecutionPanel } from './TripExecutionPanel';
 import { TripPlanPanel } from './TripPlanPanel';
 import { canWrite } from '../app/permissions';
 import { COMMITMENT, number, REASONS, share, TRIP_NEXT, TRIP_STATUS, type Trip } from './tripModel';
@@ -175,7 +176,8 @@ function TripDetail({ id, identity }: { id: string; identity: Identity }) {
       </form>}
     </section>
 
-    <TripPlanPanel tripId={trip.id} identity={identity} writable={writable} onChanged={() => { request<Trip>(`/trips/${id}`).then(setTrip).catch(problem => setError(errorMessage(problem))); }} />
+    <TripPlanPanel key={`${trip.id}:${trip.status}`} tripId={trip.id} identity={identity} writable={writable} onChanged={() => { request<Trip>(`/trips/${id}`).then(setTrip).catch(problem => setError(errorMessage(problem))); }} />
+    <TripExecutionPanel tripId={trip.id} identity={identity} writable={writable} revision={trip.version} onChanged={() => { request<Trip>(`/trips/${id}`).then(setTrip).catch(problem => setError(errorMessage(problem))); }} />
 
     <section className="panel"><div className="panel-heading"><h2>Shipment stops in time order</h2></div>
       <ol className="trip-stops">{trip.stops.map((stop, index) => <li key={index} className={stop.commitment === 'TENTATIVE' ? 'tentative-row' : ''}>

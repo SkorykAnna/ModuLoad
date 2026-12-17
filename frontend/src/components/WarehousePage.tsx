@@ -21,7 +21,7 @@ export function withOffset(value: string): string {
   return new Date(value).toISOString();
 }
 const when = (value: string) => new Date(value).toLocaleString();
-const kindLabels: Record<string, string> = { RECEIVE: 'Received', ADJUST_IN: 'Adjusted up', ADJUST_OUT: 'Adjusted down', HOLD: 'Put on hold', RELEASE_HOLD: 'Hold released', MOVE: 'Moved' };
+const kindLabels: Record<string, string> = { RECEIVE: 'Received', ADJUST_IN: 'Adjusted up', ADJUST_OUT: 'Adjusted down', HOLD: 'Put on hold', RELEASE_HOLD: 'Hold released', MOVE: 'Moved', LOAD: 'Loaded on a trip' };
 
 function useCommand(identity: Identity) {
   const last = useRef({ fingerprint: '', key: crypto.randomUUID() });
