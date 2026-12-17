@@ -1,54 +1,36 @@
 # ModuLoad
 
-Навчальний прототип Partial Freight TMS для США: partials, multi-PU/DEL,
-консолідація, змішаний флот. Тестовий стенд: **https://moduload.vercel.app**
-(Vercel + Supabase, лише синтетичні дані); локальний запуск — нижче.
+An educational Partial Freight TMS prototype for the US market: partials, multi-pickup /
+multi-delivery shipments, consolidation and a mixed fleet.
 
-Що вже працює (деталі й перевірки — у status):
-- довідники parties / locations (повна адреса → координати) / equipment / drivers / vehicles;
-- shipments: references, multi-PU/DEL, appointment revisions, cargo lines, статуси
-  з підтвердженнями pickup/delivery/POD, rate con PDF → чернетка;
-- trips: confirmed/planned вантажі, завантаженість, заміна водія, TONU, нарахування;
-- truck routing (HERE), карта (Mapbox);
-- головна: тиждень/місяць — милі, RPM, диспетчери, водії, склад;
-- users/roles, теми Light/Dark/System.
+- Hosted test stand: **https://moduload.vercel.app** (Vercel + Supabase, synthetic data only)
+- Requirements: [master spec](docs/TMS_MASTER_SPEC.md)
+- Actual results and next gates: [implementation status](docs/IMPLEMENTATION_STATUS.md)
+- Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Ще не реалізовано: склад (receipt/inventory), локальні задачі, фінанси, імпорт історії
-з Excel (є лише локальний dry-run), реальний трекінг (прихований симулятор).
+## What works today
 
-Вимоги: [master spec](docs/TMS_MASTER_SPEC.md). Фактичні результати й наступні
-gates: [implementation status](docs/IMPLEMENTATION_STATUS.md).
+- **Directories**: Company Fleet (trucks and drivers), Brokers, Carriers, Facilities,
+  Warehouses & Cross-docks — contacts, equipment and skills, credentials, area rules,
+  approvals and review tags, site rules, warehouse ownership and fees, a sites map;
+- **Crews and statuses**: solo and true-team crews with conflict-safe history, service /
+  movement / duty / availability statuses, tractor–trailer couplings;
+- **Shipments**: references, multi-PU/DEL stops, appointment revisions, cargo lines,
+  status changes with pickup / delivery / POD confirmations, rate con PDF → draft;
+  load requirements, carrier assignment and an explained resource-fit check;
+- **Trips**: confirmed / planned loads, utilisation, driver replacement, TONU, pay;
+- truck routing (HERE) and maps (Mapbox);
+- **Overview**: week / month — miles, RPM, dispatchers, drivers, warehouse costs;
+- users and roles; Light / Dark / System themes.
 
-## Спробувати поточну інсталяцію
+Not implemented yet: warehouse execution (receipts / inventory), local tasks, finance,
+historical import from Excel (only a local dry run exists) and real tracking (the
+simulator is hidden).
 
-Адреса: **http://127.0.0.1:5173**. Якщо процеси зупинені, запустити PostgreSQL,
-backend і frontend командами нижче. Для входу в окремому локальному вікні Edge:
+## Environment and dependencies
 
-~~~powershell
-node scripts/open_demo.cjs
-~~~
-
-Помічник відкриває окремий project browser profile та входить як `demo.admin`.
-Особистий профіль браузера не використовується. Для ручного входу паролі
-`demo.admin` і `demo.viewer` згенеровані в ignored `.local/demo-accounts.json`.
-Паролі не вбудовані в UI, код чи документацію.
-
-1. **Parties → New party**: створити контрагента, вибрати ролі, зберегти.
-2. Відкрити запис, змінити нотатки, зберегти й оновити сторінку.
-3. Спробувати пошук та **Include inactive**; неактивні записи зберігають історію.
-4. **Locations**: міста, штати та timezone; невідомі значення можна залишити порожніми.
-5. **Equipment Profiles → DEMO_52FT**: номінальна довжина 624 in; реальні
-   габарити й місткість невідомі, тому порожні.
-6. **Sign out** і вхід як `demo.viewer`: довідники доступні лише для перегляду.
-
-Початковий seed: 6 вигаданих контрагентів, 6 city-level локацій, 1 профіль.
-Excel не імпортовано. Admin/Read-only — запропоновані демо-права, не затверджена
-production role matrix; деталі в [ADR 0005](docs/decisions/0005-cubature-local-reference-demo.md).
-
-## Середовище та залежності
-
-Перевірено на Windows, Python 3.11.1, Node 24.22.1, npm 11.19.1, PostgreSQL 17.12.
-Усі команди з кореня проєкту, якщо не зазначено інше.
+Verified on Windows with Python 3.11, Node 24, npm 11 and PostgreSQL 17. Run commands
+from the project root unless stated otherwise.
 
 ~~~powershell
 python -m venv .venv
@@ -59,19 +41,19 @@ npm.cmd ci --ignore-scripts --no-audit --no-fund
 Set-Location ..
 ~~~
 
-Downloads Python/npm дозволені власницею. Python lock фіксує 44 runtime/dev/build
-packages; npm lock містить integrity hashes. Інші OS/Python versions не перевірені.
+The Python lock pins runtime, dev and build packages; the npm lock contains integrity
+hashes. Other operating systems and Python versions are not verified.
 
-## PostgreSQL і синтетичні дані
+## PostgreSQL and synthetic data
 
-Поточна інсталяція використовує portable PostgreSQL у `.local/postgres/` без Docker
-і Windows service. Для повторного запуску достатньо:
+The local installation uses a portable PostgreSQL in `.local/postgres/` (no Docker, no
+Windows service). To start it again:
 
 ~~~powershell
 .\.venv\Scripts\python.exe scripts/local_postgres.py start
 ~~~
 
-Для нової локальної інсталяції — окремі явні кроки:
+A new local installation takes explicit steps:
 
 ~~~powershell
 .\.venv\Scripts\python.exe scripts/local_postgres.py download
@@ -79,53 +61,61 @@ packages; npm lock містить integrity hashes. Інші OS/Python versions 
 .\.venv\Scripts\alembic.exe -c backend/alembic.ini upgrade head
 .\.venv\Scripts\alembic.exe -c backend/alembic.ini check
 .\.venv\Scripts\python.exe -m app.seed_demo_clean
+.\.venv\Scripts\python.exe -m app.seed_scenarios            # dry run: writes nothing
+.\.venv\Scripts\python.exe -m app.seed_scenarios --apply    # resource-demo-v1 fixtures
 ~~~
 
-Download перевіряє SHA-256 офіційного EDB archive перед extraction. Init створює
-лише відсутню локальну БД `tms_demo`, окрему application role без superuser та
-ignored `.env` із generated password. Existing data/passwords не скидаються.
-Сервер слухає `127.0.0.1:55432`. Config відхиляє remote DB та non-demo environment.
-Seed явний, повторний запуск зберігає користувацькі edits і паролі.
+- `download` verifies the SHA-256 of the official EDB archive before extracting it.
+- `init` creates only a missing local `tms_demo` database, a separate non-superuser
+  application role and an ignored `.env` with a generated password. Existing data and
+  passwords are never reset. The server listens on `127.0.0.1:55432`; the config rejects
+  remote databases and non-demo environments.
+- Both seeds are explicit. Re-running them keeps user edits and passwords.
+  `seed_scenarios --verify` reports missing or edited fixtures; `--emit-sql FILE` writes
+  the statements for the hosted test database instead of connecting to it.
 
-Міграції `0001_organizations` → `0002_references` застосовуються явно.
-Немає startup `create_all`, seed/reset чи автоматичних migrations. Destructive
-downgrade відхиляється. Для зупинки зі збереженням даних:
+Migrations are applied explicitly. There is no startup `create_all`, no automatic seed
+or reset and no automatic migration. Destructive downgrades are refused. To stop the
+server and keep the data:
 
 ~~~powershell
 .\.venv\Scripts\python.exe scripts/local_postgres.py stop
 ~~~
 
-Compose-файл залишається альтернативним scaffold; його pull/start не перевірено.
-Не запускати другий PostgreSQL на зайнятому порту й не видаляти volume/data directory.
+The Compose file is an alternative scaffold; pulling and starting it is not verified.
+Do not start a second PostgreSQL on a busy port or delete the data directory.
 
-## Backend і frontend
+## Backend and frontend
 
-Термінал 1:
+Terminal 1:
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ~~~
 
-Термінал 2:
+Terminal 2:
 
 ~~~powershell
 Set-Location frontend
 npm.cmd run dev
 ~~~
 
-UI: http://127.0.0.1:5173. Vite проксі `/api` веде на localhost backend.
-`GET /api/v1/health/live` перевіряє процес; `/api/v1/health/ready` — DB/schema;
-`/api/openapi.json` — API contract. Ctrl+C зупиняє відповідний dev process.
-Під час запуску агентом PID його процесів записані в ignored
-`.local/local-app-processes.json`; не зупиняти сторонні процеси за іменем.
+Open http://127.0.0.1:5173. Vite proxies `/api` to the local backend.
+`GET /api/v1/health/live` checks the process, `/api/v1/health/ready` the database and
+schema revision, `/api/openapi.json` serves the API contract.
 
-Sessions зберігаються у БД; HttpOnly/SameSite cookie, CSRF/Origin checks,
-Argon2 passwords. Reference endpoints перевіряють organization і роль на сервері.
-Writes мають idempotency key, optimistic version і атомарний audit event.
-Це локальний HTTP demo: немає production hardening, TLS чи login rate limiting.
-Не змінювати bind на `0.0.0.0` і не публікувати без окремого рішення.
+`node scripts/open_demo.cjs` opens a separate browser profile and signs in as
+`demo.admin`. Demo passwords are generated into the ignored `.local/demo-accounts.json`;
+they are never embedded in the UI, code or documentation. Demo accounts:
+`demo.admin` (Admin), `demo.dispatcher` (Dispatcher), `demo.viewer` (Read-only).
 
-## Перевірки
+Security model: database-backed sessions, HttpOnly / SameSite cookies, CSRF and Origin
+checks, Argon2 password hashes and login throttling. Every endpoint checks the
+organization and role on the server. Writes carry an idempotency key, an optimistic
+version and an atomic audit event. The local setup is plain HTTP; keep it bound to
+`127.0.0.1`.
+
+## Checks
 
 ~~~powershell
 .\.venv\Scripts\ruff.exe check backend scripts
@@ -142,34 +132,36 @@ npm.cmd run test:e2e
 Set-Location ..
 ~~~
 
-Без `TMS_TEST_DATABASE_URL` PostgreSQL tests skipped, не passed. Вони використовують
-власні schemas/transactions з rollback; не скидають demo records. Migration test
-застосовує міграції двічі та порівнює реальну schema з metadata.
+Without `TMS_TEST_DATABASE_URL` the PostgreSQL tests are skipped, not passed. They use
+their own schemas and rolled-back transactions and never reset demo records. The
+migration test applies all migrations twice and compares the real schema with the
+metadata; concurrency tests use separate connections.
 
-Browser E2E потребує запущених API/UI, seed і встановленого Microsoft Edge.
-Перевіряє create/edit/persistence/search, read-only role та mobile viewport.
-Створює власний synthetic party і наприкінці деактивує його, зберігаючи історію.
-Тести не записують credentials у screenshots/traces/video.
+The browser E2E run needs the API, the UI, the seed and Microsoft Edge. It covers
+create / edit / persistence / search, the read-only role and a mobile viewport, and
+deactivates its own synthetic party at the end. Credentials never appear in screenshots,
+traces or videos.
 
-`scripts/smoke_local.py` — окремий HTTP smoke без DB config; потребує вільних
-8000/5173, очікує live=200/ready=503, завершує лише власні процеси. Не запускати
-паралельно з відкритою demo. Це не заміна реального PG gate або browser E2E.
+`scripts/smoke_local.py` is a separate HTTP smoke test without a database: it needs free
+ports 8000 and 5173, expects live=200 / ready=503 and stops only its own processes.
+It does not replace the PostgreSQL gate or the browser E2E run.
 
-## Дані та контекст
+## Data and layout
 
-Raw XLSX у `data/raw/` незмінні, ignored; audit reports у ignored `data/staging/`.
-`IMPORTANT DISPATCH INFO` виключається до читання worksheet cells. Discovery
-не імпортує history. Деталі: [data policy](docs/DEMO_DATA_POLICY.md),
-[dictionary](docs/data-dictionary.md), [import profiles](docs/import-profiles.md).
+Raw XLSX files in `data/raw/` are immutable and ignored; audit reports go to the ignored
+`data/staging/`. The `IMPORTANT DISPATCH INFO` sheet is excluded before any cell is read.
+See the [data policy](docs/DEMO_DATA_POLICY.md), [data dictionary](docs/data-dictionary.md)
+and [import profiles](docs/import-profiles.md).
 
-- `backend/app/`: API, auth, reference data, models, explicit seed.
-- `backend/alembic/`: additive PostgreSQL migrations.
-- `backend/tests/`: unit та реальні PostgreSQL integration tests.
-- `frontend/src/`: React UI (overview dashboard, довідники, shipments, trips, users).
-- `frontend/e2e/`: browser scenario.
-- `scripts/`: local setup, PostgreSQL, browser launcher, workbook discovery.
-- `.local/`: ignored runtime, DB, logs, credentials, browser profile.
+| Path | Contents |
+|---|---|
+| `backend/app/` | API, auth, directories, shipments, trips, models, explicit seeds |
+| `backend/alembic/` | additive PostgreSQL migrations |
+| `backend/tests/` | unit tests and real PostgreSQL integration tests |
+| `frontend/src/` | React UI |
+| `frontend/e2e/` | browser scenarios |
+| `scripts/` | local setup, PostgreSQL, browser launcher, workbook discovery |
+| `.local/` | ignored runtime files, database, logs, credentials, browser profile |
+| `docs/` | spec, status, plans, ADRs, data policy, brand |
 
-PyCharm interpreter: `.venv/Scripts/python.exe`; working directory — project root.
-Перед наступною сесією прочитати [AGENTS.md](AGENTS.md), увесь spec, status і ADR.
-Наступні кроки — у розділі «Обмеження та наступні кроки» status.
+PyCharm interpreter: `.venv/Scripts/python.exe`; working directory: the project root.

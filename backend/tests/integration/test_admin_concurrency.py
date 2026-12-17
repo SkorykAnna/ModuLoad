@@ -113,3 +113,54 @@ def test_two_admins_cannot_demote_each_other_at_once(concurrent_app, monkeypatch
             )
         ).scalar()
     assert admins == 1
+
+
+def test_rt08_one_driver_cannot_be_booked_on_two_trucks_at_once(concurrent_app):
+    """Two dispatch requests race for the same driver; PostgreSQL lets exactly one win."""
+    application, engine = concurrent_app
+    first = TestClient(application, base_url="http://127.0.0.1")
+    second = TestClient(application, base_url="http://127.0.0.1")
+    a_headers = csrf_headers(first, "demo.admin")
+    b_headers = csrf_headers(second, "demo.dispatcher")
+    truck = first.post(
+        "/api/v1/references/vehicles",
+        headers={**a_headers, "Idempotency-Key": str(uuid4())},
+        json={"name": "RACE-BOX", "ownership": "COMPANY", "category": "STRAIGHT_TRUCK"},
+    ).json()["id"]
+    sprinter = str(demo_id("vehicle:sprinter"))
+    driver = str(demo_id("driver:company"))
+    barrier = threading.Barrier(2)
+    results: dict[str, int] = {}
+
+    def book(name, client, headers, vehicle):
+        barrier.wait(timeout=5)
+        response = client.post(
+            "/api/v1/resources/crew-assignments",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={
+                "vehicle_id": vehicle,
+                "kind": "SOLO",
+                "state": "ACTIVE",
+                "members": [{"driver_id": driver}],
+            },  # fmt: skip
+        )
+        results[name] = response.status_code
+
+    threads = [
+        threading.Thread(target=book, args=("a", first, a_headers, truck)),
+        threading.Thread(target=book, args=("b", second, b_headers, sprinter)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert sorted(results.values()) == [201, 409], results
+    with engine.connect() as connection:
+        committed = connection.execute(
+            text(
+                "select count(*) from crew_assignment_members "
+                "where driver_id = :d and state = 'ACTIVE'"
+            ),
+            {"d": driver},
+        ).scalar()
+    assert committed == 1

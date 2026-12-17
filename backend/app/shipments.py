@@ -130,6 +130,9 @@ class CargoInput(Strict):
     floor_spots: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     linear_in: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     weight_lb: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    piece_length_in: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    piece_width_in: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    piece_height_in: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     stackable: bool | None = None
     raw_quantity: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
@@ -142,6 +145,10 @@ class ShipmentInput(Strict):
     booking_party_id: UUID | None = None
     consolidation_permission: bool | None = None
     split_permission: bool | None = None
+    booking_label: Literal["FTL", "LTL", "PARTIAL", "UNKNOWN"] = "UNKNOWN"
+    planned_distance_mi: Decimal | None = Field(
+        default=None, ge=0, le=20000, max_digits=10, decimal_places=1
+    )
     notes: str | None = Field(default=None, max_length=4000)
     references: list[ReferenceInput] = Field(default_factory=list, max_length=30)
     stops: list[StopInput] = Field(default_factory=list, max_length=40)
@@ -401,6 +408,11 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
         "booking_party_id": str(shipment.booking_party_id) if shipment.booking_party_id else None,
         "consolidation_permission": shipment.consolidation_permission,
         "split_permission": shipment.split_permission,
+        "booking_label": shipment.booking_label,
+        "planned_distance_mi": str(shipment.planned_distance_mi)
+        if shipment.planned_distance_mi is not None
+        else None,
+        "distance_source": shipment.distance_source,
         "notes": shipment.notes,
         "origin": shipment.origin,
         "loaded_miles": str(shipment.loaded_miles) if shipment.loaded_miles is not None else None,
@@ -431,6 +443,9 @@ def detail(session: Session, shipment: Shipment) -> dict[str, Any]:
                 "floor_spots": num(line.floor_spots),
                 "linear_in": num(line.linear_in),
                 "weight_lb": num(line.weight_lb),
+                "piece_length_in": num(line.piece_length_in),
+                "piece_width_in": num(line.piece_width_in),
+                "piece_height_in": num(line.piece_height_in),
                 "stackable": line.stackable,
                 "raw_quantity": line.raw_quantity,
                 "notes": line.notes,
@@ -464,6 +479,18 @@ def check_links(session: Session, principal: Principal, payload: ShipmentInput) 
         )
         if found != len(locations):
             raise ApiError(422, "INVALID_LOCATION", "Choose locations from your organization.")
+
+
+def set_distance(shipment: Shipment, miles: Decimal | None) -> None:
+    """A typed estimate replaces a seeded/route one only when the number changes."""
+    if miles is None:
+        shipment.planned_distance_mi = None
+        shipment.distance_source = None
+        shipment.distance_as_of = None
+    elif shipment.planned_distance_mi != miles:
+        shipment.planned_distance_mi = miles
+        shipment.distance_source = "MANUAL_ESTIMATE"
+        shipment.distance_as_of = datetime.now(UTC)
 
 
 def write_children(
@@ -822,9 +849,11 @@ def create_shipment(
         booking_party_id=payload.booking_party_id,
         consolidation_permission=payload.consolidation_permission,
         split_permission=payload.split_permission,
+        booking_label=payload.booking_label,
         notes=payload.notes,
         created_by=principal.user_id,
     )
+    set_distance(shipment, payload.planned_distance_mi)
     session.add(shipment)
     session.flush()
     write_children(session, principal, shipment, payload)
@@ -858,6 +887,8 @@ def update_shipment(
     shipment.booking_party_id = payload.booking_party_id
     shipment.consolidation_permission = payload.consolidation_permission
     shipment.split_permission = payload.split_permission
+    shipment.booking_label = payload.booking_label
+    set_distance(shipment, payload.planned_distance_mi)
     shipment.notes = payload.notes
     shipment.version += 1
     shipment.updated_at = datetime.now(UTC)
@@ -918,6 +949,7 @@ def clone_shipment(
         booking_party_id=source["booking_party_id"],
         consolidation_permission=source["consolidation_permission"],
         split_permission=source["split_permission"],
+        booking_label=source["booking_label"],
         notes=source["notes"],
         stops=[
             StopInput(
@@ -950,6 +982,9 @@ def clone_shipment(
                         "floor_spots",
                         "linear_in",
                         "weight_lb",
+                        "piece_length_in",
+                        "piece_width_in",
+                        "piece_height_in",
                         "stackable",
                         "raw_quantity",
                         "notes",
@@ -967,9 +1002,11 @@ def clone_shipment(
         booking_party_id=payload.booking_party_id,
         consolidation_permission=payload.consolidation_permission,
         split_permission=payload.split_permission,
+        booking_label=payload.booking_label,
         notes=payload.notes,
         created_by=principal.user_id,
     )
+    set_distance(shipment, payload.planned_distance_mi)
     session.add(shipment)
     session.flush()
     write_children(session, principal, shipment, payload)

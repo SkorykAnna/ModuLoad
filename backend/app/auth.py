@@ -27,7 +27,7 @@ from app.throttle import (
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Local authentication"])
 PASSWORDS = PasswordHasher()
-COOKIE = "cubature_session"
+COOKIE = "moduload_session"
 SESSION_HOURS = 8
 # Equal-cost verification for a nonexistent username; never an actual account password.
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))

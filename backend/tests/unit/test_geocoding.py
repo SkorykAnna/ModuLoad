@@ -41,6 +41,8 @@ def test_geocode_values_statuses() -> None:
     )
     failed = geocode_values(Address("9 Offline Ave", "X", "IL", "60148"))
     assert failed == {
-        "latitude": None, "longitude": None, "geocode_source": None, "geocode_status": "FAILED"
+        "latitude": None, "longitude": None, "geocode_source": None,
+        "coordinate_precision": None, "geocode_status": "FAILED",
     }  # fmt: skip
+    assert is_mappable(Place(geocode_status="DEMO_POINT"))  # authored demo point (ADR 0018)
     assert geocoding.CENSUS_URL.startswith("https://geocoding.geo.census.gov/")

@@ -1,48 +1,48 @@
-# ADR 0010 — Локальний dry-run імпорту Excel і звіт без значень
+# ADR 0010 — Local Excel import dry run with a value-free report
 
-Статус: ACCEPTED для прототипу, 2026-12-15. Профілі листів — PROPOSED.
+Status: ACCEPTED for the prototype, 2026-12-15. Sheet profiles are PROPOSED.
 
-## Контекст
+## Context
 
-Phase 3 (spec §7) потребує читання `Local Schedule.xlsx` і `Chicago Planning New (1).xlsx`.
-Рішення власниці 2026-12-15:
+Phase 3 (spec §7) needs to read `Local Schedule.xlsx` and `Chicago Planning New (1).xlsx`.
+Owner decision, 2026-12-15:
 
-- реальні дані імпортуються **лише локально**; у хмару (Supabase) пізніше потрапляє
-  тільки знеособлена вибірка (псевдоніми parties/people, без адрес і контактів);
-- AI-асистент **не читає** книги; парсер налаштовується за §2 та синтетичними
-  fixtures, а власниця запускає dry-run і передає звіт без значень.
+- real data is imported **only locally**; the hosted database (Supabase) later receives
+  only a de-identified sample (pseudonyms for parties / people, no addresses or contacts);
+- the workbooks are not read during development; the parser is built from spec §2 and
+  synthetic fixtures, and the owner runs the dry run locally and shares the value-free report.
 
-## Рішення
+## Decision
 
-1. `backend/app/importer/` — без нових залежностей. Власний read-only XLSX reader:
-   обмеження розміру/кількості/коефіцієнта стиснення, заборона DTD/ENTITY, макросів
-   і шляхів поза архівом; формули не виконуються, зберігаються з cached value;
-   date system 1900/1904 і number formats враховуються.
-2. `IMPORTANT DISPATCH INFO` виключається до відкриття worksheet XML. Зі спільного
-   пулу рядків декодуються тільки індекси, на які посилаються дозволені листи.
-3. Профілі `local_now`, `local_2024_archive`, `local_2023_shifted`,
-   `local_2022_legacy`, `local_2020_legacy`, `chicago_2023_24_wide`,
-   `chicago_feb2023_compact` визначаються за назвою листа; лист поза перевіреними
-   у §2 позначається `spec_verified=false` (guess). Chicago wide мапиться за
-   заголовками, якщо вони знайдені; зсув заголовка фіксується як issue.
-4. Типи рядків §7.2 визначаються за доказами (6-значний ref + маршрут, PU/DEL
-   prefix, SUM-формула / `trip N` / RDY-Out anchor, рядок лише з датою, ключові
-   слова local task). Колір не використовується. Кожен рядок має confidence і evidence.
-5. Нормалізатори повертають raw + candidate + certainty + issue codes; нічого не
-   «виправляють» мовчки (`13/12`, `45642` у pallets, `12-15` як час — ambiguous /
-   quarantined). Рік без явного значення виводиться з назви листа з позначкою.
-6. Вихід:
-   - `data/staging/dry-run/private/…jsonl` — raw + parsed по рядках, лише локально;
-   - `data/staging/dry-run/shareable-report.{json,md}` — тільки лічильники, issue
-     codes, координати й маски («форми»): слова → `Xx`/`X`/`x`, цифри → `9`,
-     зберігаються операційна лексика (PU, FTL, spots, RDY…) і коди штатів.
-   Тест перевіряє, що вигадані маркери не потрапляють у shareable-звіт.
-7. Dry-run не пише в БД і перевіряє, що SHA-256 джерела не змінився.
+1. `backend/app/importer/` adds no dependencies. Its own read-only XLSX reader limits size,
+   entry count and compression ratio, refuses DTD / ENTITY, macros and paths outside the
+   archive; formulas are not evaluated but kept with their cached value; the 1900 / 1904
+   date systems and number formats are honoured.
+2. `IMPORTANT DISPATCH INFO` is excluded before its worksheet XML is opened. From the shared
+   string pool only indexes referenced by allowed sheets are decoded.
+3. Profiles `local_now`, `local_2024_archive`, `local_2023_shifted`, `local_2022_legacy`,
+   `local_2020_legacy`, `chicago_2023_24_wide`, `chicago_feb2023_compact` are chosen by
+   sheet name; a sheet outside those checked in §2 is marked `spec_verified=false` (guess).
+   Chicago wide is mapped by headers when found; a shifted header is reported as an issue.
+4. Row types of §7.2 are decided from evidence (6-digit ref + route, PU / DEL prefix, SUM
+   formula / `trip N` / RDY-Out anchor, date-only row, local-task keywords). Colour is not
+   used. Every row carries a confidence and its evidence.
+5. Normalizers return raw + candidate + certainty + issue codes and never silently "fix"
+   anything (`13/12`, `45642` in pallets, `12-15` as a time are ambiguous / quarantined).
+   A year that is not explicit is taken from the sheet name and flagged.
+6. Output:
+   - `data/staging/dry-run/private/…jsonl` — raw + parsed per row, local only;
+   - `data/staging/dry-run/shareable-report.{json,md}` — only counters, issue codes,
+     coordinates and masks ("shapes"): words → `Xx` / `X` / `x`, digits → `9`; operational
+     vocabulary (PU, FTL, spots, RDY…) and state codes are kept. A test checks that
+     invented markers never reach the shareable report.
+7. The dry run never writes to the database and checks that the source SHA-256 did not change.
+   A trip SUM over a blank row no longer raises (ADR 0017).
 
-## Наслідки
+## Consequences
 
-- Staging-таблиці, review UI, matching і commit — наступний зріз (3b) після
-  перегляду звіту та підтвердження профілів власницею.
-- Знеособлений експорт до Supabase — окремий крок (3c) з детермінованими
-  псевдонімами; raw значення ніколи не залишають локальну машину.
-- Hosted deployment не має import endpoints.
+- Staging tables, a review UI, matching and commit are the next slice (3b) after the report
+  is reviewed and the profiles are confirmed by the owner.
+- A de-identified export to Supabase is a separate step (3c) with deterministic pseudonyms;
+  raw values never leave the local machine.
+- The hosted deployment has no import endpoints.

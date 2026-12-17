@@ -54,6 +54,12 @@ class Shipment(Base):
     # Loaded miles of this shipment and where they came from (ADR 0016).
     loaded_miles: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
     miles_source: Mapped[str | None] = mapped_column(String(10))
+    # Commercial booking label (FTL / LTL / partial); never a permission to co-load.
+    booking_label: Mapped[str] = mapped_column(String(10), server_default="UNKNOWN")
+    # Planned distance estimate, separate from loaded miles (plan §10); unknown stays null.
+    planned_distance_mi: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
+    distance_source: Mapped[str | None] = mapped_column(String(20))
+    distance_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     origin: Mapped[str] = mapped_column(String(30), server_default="MANUAL")
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
@@ -76,6 +82,20 @@ class Shipment(Base):
         ),
         CheckConstraint("(loaded_miles IS NULL) = (miles_source IS NULL)", name="miles_pair"),
         CheckConstraint("loaded_miles IS NULL OR loaded_miles >= 0", name="miles_not_negative"),
+        CheckConstraint(
+            "booking_label IN ('FTL', 'LTL', 'PARTIAL', 'UNKNOWN')", name="booking_label_valid"
+        ),
+        CheckConstraint(
+            "distance_source IS NULL OR distance_source IN "
+            "('MANUAL_ESTIMATE', 'DEMO_SYNTHETIC', 'ROUTING_PROVIDER')",
+            name="distance_source_valid",
+        ),
+        CheckConstraint(
+            "(planned_distance_mi IS NULL) = (distance_source IS NULL)", name="distance_pair"
+        ),
+        CheckConstraint(
+            "planned_distance_mi IS NULL OR planned_distance_mi >= 0", name="distance_nonnegative"
+        ),
     )
 
 
@@ -196,6 +216,10 @@ class CargoLine(Base):
     floor_spots: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     linear_in: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     weight_lb: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # Expected size of one piece / handling unit (inches); expected ≠ measured.
+    piece_length_in: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    piece_width_in: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    piece_height_in: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     stackable: Mapped[bool | None] = mapped_column(Boolean)
     raw_quantity: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
@@ -223,6 +247,11 @@ class CargoLine(Base):
             "AND coalesce(floor_spots, 0) >= 0 AND coalesce(linear_in, 0) >= 0 "
             "AND coalesce(weight_lb, 0) >= 0",
             name="measures_nonnegative",
+        ),
+        CheckConstraint(
+            "coalesce(piece_length_in, 1) > 0 AND coalesce(piece_width_in, 1) > 0 "
+            "AND coalesce(piece_height_in, 1) > 0",
+            name="piece_positive",
         ),
     )
 

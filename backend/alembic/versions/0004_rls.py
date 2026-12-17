@@ -4,7 +4,7 @@ Revision ID: 0004_rls
 Revises: 0003_fleet
 
 Supabase exposes the public schema through its anon/authenticated Data API.
-Cubature reaches PostgreSQL only through its own backend role, so application
+ModuLoad reaches PostgreSQL only through its own backend role, so application
 tables enable row level security without policies and revoke those API roles.
 Locally the roles do not exist and the table owner is unaffected by RLS.
 """

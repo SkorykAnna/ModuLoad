@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
+from app.crews import has_commitments
 from app.db.reference_models import (
     AuditEvent,
     Driver,
@@ -203,6 +204,7 @@ class LocationOutput(ReferenceOutput, LocationFields):
     longitude: Decimal | None = None
     geocode_status: str = "NONE"
     geocode_source: str | None = None
+    coordinate_precision: str | None = None
     mappable: bool = False
 
     @model_validator(mode="after")
@@ -368,7 +370,7 @@ def locate(
                 Location.id == record_id, Location.organization_id == principal.organization_id
             )
         )
-        if current is not None and current.geocode_status == "GEOCODED":
+        if current is not None and current.geocode_status in ("GEOCODED", "DEMO_POINT"):
             known = complete_address(current)
             if known is not None and known.key() == address.key():
                 return {}
@@ -394,6 +396,17 @@ def save(
         return dict(stored)
     model = MODELS[kind]
     values = payload.model_dump(exclude={"version"})
+    if (
+        record_id is not None
+        and kind in ("drivers", "vehicles")
+        and values.get("active") is False
+        and has_commitments(session, kind, record_id)
+    ):
+        raise ApiError(
+            409,
+            "RESOURCE_ASSIGNED",
+            "End or reassign this resource's crew assignment before archiving it.",
+        )
     if isinstance(payload, ResourceInput):
         current = (
             session.scalar(

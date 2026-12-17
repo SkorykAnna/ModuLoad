@@ -1,32 +1,33 @@
-# ADR 0006 — Mixed fleet, carriers і незалежні операційні сценарії
+# ADR 0006 — Mixed fleet, carriers and independent operating models
 
-Дата: 2026-12-15. Scope вимог **CONFIRMED** власницею; schema/UI нижче —
-**PROPOSED engineering implementation** для наступного зрізу Phase 1.
+Date: 2026-12-15. Requirement scope **CONFIRMED** by the owner; the schema / UI below is a
+**PROPOSED engineering implementation** for the next Phase 1 slice.
 
-Підтверджено 52-ft trailers, straight trucks номінальних 22–26 ft із довільною
-внутрішньою довжиною 200–322 in, small straights, Sprinters/cargo vans. Це не
-обмеження всього fleet діапазоном 200–322. Підтверджено direct partial,
-warehouse consolidation та ordinary multi-stop load; складування не обов'язкове.
-Витрати warehouse handling/consolidation/storage відокремлені від linehaul.
-Формули/тарифи не визначені й не вигадуються.
+Confirmed: 52-ft trailers, straight trucks of nominal 22–26 ft with any interior length of
+200–322 in, small straights, Sprinters and cargo vans. This does not limit the whole fleet
+to 200–322 in. Confirmed operating models: direct partial, warehouse consolidation and the
+ordinary multi-stop load; warehousing is optional. Warehouse handling / consolidation /
+storage costs are separate from linehaul. Formulas and rates are not defined and are not
+invented.
 
-Phase 1 реалізує ресурси: багато carriers у parties з роллю CARRIER; drivers
-і vehicles з COMPANY/CONTRACTED ownership, nullable carrier relation у draft,
-обов'язковим carrier для CONTRACTED. Driver не містить розмірів; vehicle має
-власні unit measures та optional profile template. Relations scoped до organization
-у service і composite PostgreSQL FKs. Нові relations вимагають active CARRIER
-або active equipment profile. Існуючі links не видаляються при деактивації.
+Phase 1 implements resources: many carriers as parties with the CARRIER role; drivers and
+vehicles with COMPANY / CONTRACTED ownership, a nullable carrier relation in drafts and a
+mandatory carrier for CONTRACTED. A driver has no dimensions; a vehicle has its own unit
+measures and an optional profile template. Relations are scoped to the organization in the
+service layer and by composite PostgreSQL foreign keys. New relations require an active
+CARRIER or an active equipment profile. Existing links are not removed on deactivation.
 
-Профіль — reusable довідник, vehicle — конкретний unit. Зміна профілю не переписує
-unit measures. Capacity confidence UNVERIFIED/CATALOG/UNIT_CONFIRMED, source note
-та reviewed date явні; web catalog не позначається unit confirmed. Один review
-status для набору measures — обмеження цього зрізу; planning потребуватиме
-per-field evidence/snapshot. Registry не доводить availability або дозволений dispatch.
+A profile is a reusable template; a vehicle is a specific unit. Changing the profile does
+not overwrite unit measures. Capacity confidence UNVERIFIED / CATALOG / UNIT_CONFIRMED, a
+source note and a reviewed date are explicit; a web catalog is never marked unit-confirmed.
+One review status for the whole set of measures is a limitation of this slice; planning
+will need per-field evidence / snapshots. The registry does not prove availability or an
+allowed dispatch.
 
-Прототип не виводить HOS/CDL/ELD applicability з category/довжини/payload.
-Регуляції, clocks і ETA engine — наступні planning milestones після domain gates.
-Maps requirement внесено у spec; live map/routing integrations не підключаються.
-Довідкові джерела: `docs/US_EQUIPMENT_AND_REGULATIONS.md`.
+The prototype does not derive HOS / CDL / ELD applicability from category, length or
+payload. Regulations, clocks and an ETA engine are later planning milestones after the
+domain gates. The maps requirement is recorded in the spec. Reference sources:
+`docs/US_EQUIPMENT_AND_REGULATIONS.md`.
 
-Цей milestone не додає удаваних shipment/custody/finance/ETA модулів. Поточна
-поведінка й фактичні результати тестів фіксуються в implementation status.
+This milestone adds no placeholder shipment / custody / finance / ETA modules. Current
+behaviour and actual test results are recorded in the implementation status.

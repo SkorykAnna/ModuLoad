@@ -1,35 +1,36 @@
-# ADR 0001 — Локальний modular monolith
+# ADR 0001 — Local modular monolith
 
-Дата: 2026-12-15. Статус: **PROPOSED; використано як оборотний prototype default**.
-Не є затвердженням production stack власницею.
+Date: 2026-12-15. Status: **PROPOSED; used as a reversible prototype default**.
+This is not an owner-approved production stack.
 
-Початковий workspace: лише master spec, два XLSX та `.idea`; коду, Git,
-README, міграцій і тестів немає. Відповідно до §12.1 обрано Python 3.11+,
-FastAPI/Pydantic, SQLAlchemy/Alembic/PostgreSQL, React/TypeScript/Vite.
-Критичні правила належатимуть backend domain services, транзакції — PostgreSQL.
+Starting workspace: only the master spec, two XLSX workbooks and `.idea`; no code, Git,
+README, migrations or tests. Following spec §12.1 the stack is Python 3.11+,
+FastAPI / Pydantic, SQLAlchemy / Alembic / PostgreSQL and React / TypeScript / Vite.
+Critical rules belong to backend domain services; transactions belong to PostgreSQL.
 
-Поточний зріз: конфігурація, health, organization baseline, app shell.
-Auth/RBAC, parties, locations, resources та operational endpoints залишаються
-наступним зрізом Phase 1. До auth API не розкриває business data; є лише health.
-UI не має удаваних робочих форм, числових KPI чи даних Excel.
+First slice: configuration, health, organization baseline and the application shell.
+Auth / RBAC, parties, locations, resources and operational endpoints follow in the next
+Phase 1 slice. Until auth exists the API exposes no business data, only health. The UI
+has no placeholder forms, numeric KPIs or Excel data.
 
-Усі процеси слухають loopback. DB URL дозволяє тільки локальний PostgreSQL та
-базу `tms_demo`; demo mode обов'язковий. Немає telemetry чи зовнішніх adapters.
-DB пароль задається локально, не комітиться; `.env.example` без секретів.
-Dependencies фіксуються lock-файлами після перевірки сумісності.
+All processes listen on loopback. The database URL accepts only a local PostgreSQL and
+the `tms_demo` database; demo mode is mandatory. No telemetry and no external adapters.
+The database password is set locally and never committed; `.env.example` holds no secrets.
+Dependencies are pinned with lock files after a compatibility check.
 
-Уточнення дозволу, 2026-12-15: власниця явно обрала
-`Allow dependency downloads only` для Python/npm packages. Це дозволяє
-локальну інсталяцію та verification, не змінює статус PROPOSED stack і не
-дозволяє external integrations, передачу raw data або deployment.
+Permission update, 2026-12-15: the owner explicitly chose *Allow dependency downloads
+only* for Python / npm packages. This covers local installation and verification; it does
+not change the PROPOSED status of the stack and does not allow external integrations,
+transfer of raw data or deployment.
 
-Verification milestone: Python exact-version snapshot у `backend/requirements.lock`
-включає build tools для offline editable install; npm використовує
-`frontend/package-lock.json` та `npm ci --ignore-scripts`. Перевірено Windows,
-Python 3.11.1, Node 24.22.1. Frontend toolchain оновлено до ESLint 10 / Vite 8 /
-Vitest 5 після package metadata compatibility check; це локальне engineering
-рішення, не зміна product requirements. Фактичні результати — у implementation status.
+Verification milestone: an exact-version Python snapshot in `backend/requirements.lock`
+includes build tools for an offline editable install; npm uses
+`frontend/package-lock.json` and `npm ci --ignore-scripts`. Verified on Windows with
+Python 3.11.1 and Node 24.22.1. The frontend toolchain moved to ESLint 10 / Vite 8 /
+Vitest 5 after a package metadata compatibility check; this is a local engineering
+decision, not a change of product requirements. Actual results are in the implementation
+status.
 
-SQLite не замінює PostgreSQL integration tests. Якщо PG відсутній, SQL rendering
-і unit tests не означають проходження DB gate. Перехід до іншої БД, public host
-або production environment потребує окремого рішення й дозволу.
+SQLite does not replace PostgreSQL integration tests. Without PostgreSQL, SQL rendering
+and unit tests do not mean the database gate passed. Moving to another database, a public
+host or a production environment needs a separate decision and permission.

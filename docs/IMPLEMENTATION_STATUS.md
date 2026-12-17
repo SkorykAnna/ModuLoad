@@ -1,232 +1,151 @@
-# Стан реалізації ModuLoad
+# ModuLoad implementation status
 
-Оновлено: **2026-12-16**. Розділи з датою або позначкою «історичне» описують
-результати на той момент; актуальний стан — таблиця нижче та останні зрізи. Master spec v1.0 прочитано повністю (790 рядків)
-до початкових змін. На прямий запит власниці назву змінено на **ModuLoad**;
-spec v1.1 змінює branding, а не бізнес-вимоги.
+Updated: **2026-12-17**. This page records what is actually built and verified. The
+[master spec](TMS_MASTER_SPEC.md) describes the target; the
+[resource directory plan](RESOURCE_DIRECTORY_DEVELOPMENT_PLAN.md) is the current work package.
 
-## Поточний milestone
+## Where the code is
 
-| Етап | Фактичний стан | Gate |
+| Place | State |
+|---|---|
+| `main` (GitHub, deployed to https://moduload.vercel.app) | up to the review fixes (R0), migration head `0012_confirmations` |
+| branch **`resources-r1`** (GitHub) | R0 + R1–R5 of the resource plan, migration head **`0014_scenarios`**; not merged, not deployed |
+| hosted database (Supabase) | revision `0012_confirmations` (checked 2026-12-17); `0013` / `0014` not applied, the resource seed not applied |
+| a local Windows installation | not checked from here: run `alembic current` (see "Resume point") |
+
+The branch is not merged because merging deploys to Vercel and the hosted database would first
+need migrations `0013` / `0014` (ADR 0007). Both steps wait for the owner's go-ahead.
+
+## Milestones
+
+| Milestone | Actual state | Gate |
 |---|---|---|
-| Phase 0 — discovery/bootstrap | Виконано локальний discovery та bootstrap, ADR 0001–0004 | Source exclusions/privacy checks пройдені; proposed defaults не стали затвердженими правилами |
-| Phase 1 — PostgreSQL foundation | Реальна PostgreSQL 17.12, дві additive migrations | **Passed**: upgrade, повторний upgrade, metadata comparison, constraints, readiness=200 |
-| Phase 1 — local auth/reference slice | Local sessions, organization scope, demo Admin/Read-only; parties, locations, equipment profiles; synthetic seed та UI | **Passed**: API/PG permission/idempotency/version tests, browser create/edit/refresh/read-only |
-| Phase 1 — mixed fleet (ADR 0006) | Carriers, drivers, vehicles, розширені equipment measures; migration `0003_fleet`; UI, seed, tests | **Passed** у Vercel Sandbox (див. розділ нижче) |
-| Phase 1 — login throttling | Migration `0005_login_throttle`; 10 невдалих спроб на username / 30 на адресу за 15 хв → 429 на 15 хв; ключі — SHA-256 | **Passed**: 37 tests на PostgreSQL 18; застосовано в Supabase |
-| Phase 1 — users, roles, facility scope (ADR 0008) | Admin/Dispatcher/Read-only, сторінка Users, facility scope, тимчасові паролі з обов'язковою зміною; migration `0006_users_roles` | **Passed**: 41 backend tests на PostgreSQL; frontend див. нижче |
-| Phase 1 — решта | Не завершена | Решта resources (за потреби) і повне permission coverage нових модулів |
-| Phase 2a — shipments (FR-01) | Shipments, references (пошук за будь-яким), multi-PU/DEL stops, appointment revisions (оригінал зберігається, DST-перевірка), cargo lines, readiness для BOOKED, статуси, clone, duplicate review; migration `0007_shipments`; UI | **Passed** у Vercel Sandbox: 43 backend tests; frontend — див. зріз |
-| Phase 2b — карта й трекінг (ADR 0009) | Координати локацій + geocoding у браузері, карта Mapbox, tracking sessions/events, симулятори MacroPoint / Trucker Tools / ELD; migration `0008_tracking` | Див. результати перевірки нижче |
-| Phase 3a — import dry run (ADR 0010) | Локальний read-only XLSX reader, профілі листів, класифікатор рядків, нормалізатори, приватний detail + звіт без значень; `python -m app.importer` | Unit tests на синтетичних книгах; реальний dry-run — запускає власниця локально |
-| Truck road routing (ADR 0011) | HERE truck routing short/fast, класи транспорту, hazmat, толи, правила регульованих вантажів; трекінг прихований в UI | Unit + PostgreSQL integration з підміненим HERE; живий виклик перевіряє власниця |
-| Адреси (ADR 0012) | Facility: street/city/state/ZIP обов'язкові, suite/dock; координати лише з US Census Geocoder; карта/маршрут лише для повних адрес; міграція 0009 | Unit + PostgreSQL integration з офлайн-геокодером |
-| Rate con PDF (ADR 0013) | pypdf + правила → форма перевірки → локації (геокод) + shipment DRAFT; скани не підтримуються | Unit (текст і синтетичний PDF) + PostgreSQL integration + frontend model tests |
-| Фірмовий стиль (ADR 0014) | Палітра ModuLoad, Inter, SVG-логотип/favicon, теми Light/Dark/System з вибором у профілі | Frontend tests + PostgreSQL integration (preferences) |
-| Трипи й диспетчинг (ADR 0015) | Trips (confirmed/planned, завантаженість), заміна водія з причиною, TONU, нарахування; rate con (кілька) у New shipment; повні facility в стопах; лого → головна; міграція 0010 | Unit + PostgreSQL integration + frontend tests |
-| Overview dashboard (ADR 0016) | Тиждень/місяць: дохід, милі, RPM, диспетчери, водії, склад; міграція 0011 | Див. зріз нижче |
-| Виправлення за рев'ю (ADR 0017) | Підтвердження pickup/delivery/POD для статусів, захист незбережених змін, стабільні ID дочірніх записів, пошукові селекти, блокування змін адмін-прав, ідемпотентний advance трекінгу, пакетні запити, спільний модуль команд; міграція 0012 | Див. зріз нижче |
-| Phase 3b–11 | Не розпочато | Staging tables/review/commit після перегляду dry-run звіту |
+| Phase 0 — discovery / bootstrap | ADR 0001–0004, data policy, source profiles | Passed |
+| Phase 1 — PostgreSQL foundation, auth, references | migrations 0001–0006, sessions, RLS on Supabase, throttling, users / roles / facility scope | Passed (real PostgreSQL tests) |
+| Phase 1 — mixed fleet (ADR 0006) | carriers, drivers, vehicles, equipment measures | Passed |
+| Phase 1 — resource directories (plan R1–R4, ADR 0018) | Company Fleet / Brokers / Carriers / Facilities / Warehouses & Cross-docks, contacts, traits, credentials, areas, statuses, crews, couplings, synthetic pack, sites map | **Passed on branch** — evidence below |
+| Phase 2a — shipments (FR-01) | registry, references, multi-PU / DEL, appointment revisions, cargo lines, confirmations (ADR 0017) | Passed |
+| Phase 2 — requirements and carrier responsibility (plan R5) | load requirements, carrier assignments with history, explained resource fit, S01–S12 | **Passed on branch** |
+| Phase 2b — maps, tracking simulators (ADR 0009) | map, simulated providers (hidden in the UI) | Passed |
+| Phase 3a — import dry run (ADR 0010) | local read-only reader, profiles, classifier, value-free report | Unit tests; the real dry run is run by the owner locally |
+| Truck routing (ADR 0011), addresses (ADR 0012), rate con PDF (ADR 0013), brand (ADR 0014), trips (ADR 0015), overview (ADR 0016) | as described in the ADRs | Passed |
+| Phase 3b–11, plan R6 | **Not started**: staging / review / commit, local tasks, receipts / inventory, trip stops / allocations, execution, finance | — |
 
-## Зріз виправлень за рев'ю (ADR 0017) — 2026-12-16
+## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
 
-Виконано всі 11 пунктів рев'ю + згортання «Planned workflows» у меню.
-- Shipment: незбережені зміни блокують статус і попереджають при виході/reload;
-  refresh з панелей не затирає введене; CLOSED доступний після DELIVERED.
-- Статуси ACTIVE / DELIVERED / CLOSED потребують підтверджень pickup / delivery / POD
-  (`stop_confirmations`, історія виправлень); перевірка і на API, і в UI.
-- Імпортер: SUM через порожні рядки не падає (тест `test_trip_sum_over_a_blank_row…`).
-- Адмін-права: advisory lock + повторна перевірка виконавця; тест на двох
-  реальних з'єднаннях (`test_admin_concurrency.py`) — один запит 200, другий 403.
-- Стабільні ID references / stops / cargo lines; чужий ID → 422.
-- Пошукові селекти контрагентів/локацій замість перших 100; поточне значення — за ID.
-- Трекінг: `expected_progress` (повтор не просуває), маршрут сесії заморожений.
-- Пакетні запити в списку й detail shipments; спільний `app/commands.py`.
-- Документація: README/AGENTS/status актуалізовані, старі розділи позначені історичними.
-- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff/format OK, mypy OK (38 files),
-  pytest **102 passed**, migration gate (upgrade → check → downgrade до 0011 → upgrade) OK;
-  frontend eslint 0 errors (1 старий warning), tsc OK, vitest **32 passed**, build OK.
-  Скриншоти сторінки shipment (підтвердження, незбережені зміни, пошук) переглянуті.
-- `0012_confirmations` застосована на Supabase до merge (RLS увімкнено, ролі anon/authenticated без прав).
+**R0 (ADR 0017, merged to `main`):** stop confirmations for statuses, dirty guard, stable child IDs,
+server-search pickers, admin lock, tracking idempotency, batched queries, shared command module,
+importer SUM fix.
 
-## Зріз dashboard (ADR 0016) — 2026-12-16
+**R1 – R3 (migration `0013_directories`):**
+- `site_profiles` (capabilities, rules, hours, warehouse ownership / fees / cost / speed),
+  `party_profiles` (approval, Do not use, channel policy), contacts (people, methods, links with
+  primary per purpose and designated POC), the feature catalog and `entity_traits`,
+  `driver_credentials`, `driver_area_preferences`, `resource_status_events`, crews with
+  btree_gist exclusion constraints, `vehicle_couplings`; `locations.coordinate_precision` and the
+  `DEMO_POINT` status.
+- API: `app/directories.py`, `app/crews.py` (see plan §15.1).
+- UI: the Directories menu (Company Fleet with Trucks / Drivers tabs, Brokers, Carriers, Facilities,
+  Warehouses & Cross-docks) with server filters, a Now / Demo clock switch, detail tabs (Overview,
+  Equipment / Skills / Review tags, Contacts / Phones, Status & crew, Credentials & areas, Roles &
+  rules, Ownership & fees, Trucks & drivers of a carrier) and a sites map. Legacy reference pages
+  stay under "Settings & all records". Nominal / gross measures moved to "Reference measures (not
+  cargo capacity)".
 
-- Міграція `0011_stats`: loaded miles вантажу, милі трипу, pay terms водія, payable charges
-  (WAREHOUSE / OTHER_COST).
-- `GET /api/v1/dashboard?period=week|month`, `PUT /api/v1/shipments/{id}/miles`,
-  `PATCH /trips/{id}` приймає `miles`; rate con парсер витягує милі.
-- Головна: KPI з дельтами, графіки дохід/милі/RPM по днях (tooltip + table view),
-  таблиці диспетчерів, водіїв (заробіток за pay terms), складських витрат по вантажах.
-- Перевірки (Vercel Sandbox, PostgreSQL 18): ruff OK, mypy OK, pytest 99 passed,
-  migration gate (upgrade → check → downgrade -1 → upgrade) OK, seed OK;
-  frontend eslint 0 errors (1 старий warning), tsc OK, vitest 30 passed, build OK.
-  Скриншоти light/dark на синтетичних 22 вантажах переглянуті.
-- `0011_stats` застосована на Supabase до merge.
+**R4 – R5 (migration `0014_scenarios`, `app/seed_scenarios.py`, `app/scenarios.py`):**
+- `shipment_requirements`, `shipment_carrier_assignments`, `demo_scenario_manifests`; booking label,
+  planned distance + source, piece dimensions on cargo lines.
+- `GET /shipments/{id}/resource-check` explains every check (payload, cargo space with door opening
+  and rotation, equipment, straps / blankets, crew, team, driver duty / availability, area,
+  transit, scope, TWIC / hazmat, tracking, broker approval, POC, appointment, escort, carrier
+  resources); accepting an assignment is blocked while a blocking check remains.
+- UI: the "Requirements & resource fit" panel on the shipment page; booking label, planned distance
+  and piece dimensions in the shipment editor.
+- Seed `resource-demo-v1`: 12 company vehicles (V01–V12), 2 contracted vehicles, 10 company + 2
+  contracted drivers, 8 brokers, 6 carriers, 12 facilities + 4 warehouses / cross-docks with
+  authored demo points, 10 crews, 12 shipments S01–S12 with requirements and carrier assignments,
+  contacts and traits; 66 fixtures in the manifest.
 
-## Зріз Phase 3a — import dry run (ADR 0010) — 2026-12-15
+### Checks on the latest branch head (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
 
-- `backend/app/importer/`: `xlsx.py` (безпечне читання), `normalize.py` (ID, дати,
-  вікна часу, кількості, вага, гроші, статуси, локації), `profiles.py`,
-  `classify.py`, `shapes.py` (маскування), `dry_run.py` (CLI і звіти).
-- Запуск з кореня проєкту (книги в `data/raw/`):
-  `python -m app.importer` — детальний аналіз `Now`, `01.24`, `02.24`, `NOW`,
-  `January 2024`, `February 2024`; інші листи — лише лічильники типів.
-  `--all` — усі листи; `--sheets "6.23,February 2023"` — вибрані.
-- Результат: `data/staging/dry-run/shareable-report.md|json` (можна передавати),
-  `data/staging/dry-run/private/` (не передавати). БД не змінюється.
-- Обмеження: профілі PROPOSED; правила класифікації не перевірені на реальних
-  даних; staging tables, review UI, matching, commit і знеособлений експорт ще не
-  реалізовані.
+| Check | Command | Result |
+|---|---|---|
+| Ruff | `ruff check .`, `ruff format --check .` | **Passed** (83 files) |
+| mypy | `mypy app` | **Passed** (49 files) |
+| Migrations | `alembic upgrade head`, `alembic check`, `alembic downgrade 0012_confirmations`, `alembic upgrade head`, `alembic current` | **Passed**, `0014_scenarios (head)` |
+| Backend tests | `python -m pytest` with `TMS_TEST_DATABASE_URL` | **113 passed** |
+| Seed | `seed_demo_clean`; `seed_scenarios` (dry run); `--apply` twice; `--verify` | **Passed**: second apply created 0 rows; verify: 66 fixtures, 0 missing, 0 edited |
+| Frontend | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` | **Passed**: 0 lint findings, typecheck clean, **40 tests** in 13 files, build OK |
+| Browser screenshots | Playwright against the seeded database: fleet trucks / drivers, truck crew and equipment, driver credentials and areas, brokers, broker profile, carriers, facilities map, warehouse profile, shipment fit (1360 px, Admin) and driver phones (390 px, Read-only) | **Passed**: 12 pages, no error banners or page errors; reviewed |
+| Browser E2E (`npm run test:e2e`, Edge) | needs a local Windows Edge | **Not run** |
 
-## Зріз mixed fleet (ADR 0006) — 2026-12-15
+### Acceptance evidence R-T01 … R-T42
 
-Codex зупинився після backend-частини (migration `0003_fleet`, моделі, API,
-валідація carrier/profile links). Claude доробив решту зрізу:
+All backend tests below ran on real PostgreSQL in the run above.
 
-- UI: нові розділи **Drivers** і **Vehicles**; поля ownership COMPANY/CONTRACTED,
-  вибір carrier (обов'язковий для CONTRACTED), вибір equipment profile для vehicle
-  та явна дія «Copy measures from profile». Скопійовані значення ніколи не стають
-  UNIT_CONFIRMED (максимум CATALOG).
-- Equipment profiles і vehicles показують усі measures: тип, nominal vs internal
-  length, width/height, door opening, wheel wells, floor spots, payload, GVWR/GCWR,
-  measurement evidence (status + source + reviewed date). Blank = unknown.
-- Synthetic seed: профілі DEMO_52FT (TRAILER), DEMO_STRAIGHT_26FT, DEMO_SPRINTER;
-  2 drivers (company + contracted для Prairie Transport Demo); 3 vehicles
-  (trailer, contracted 26 ft box, Sprinter). Існуючі записи не перезаписуються;
-  у вже засіяній локальній БД DEMO_52FT залишиться з category UNKNOWN.
-- Tests: backend integration `test_mixed_fleet_drivers_vehicles_and_carrier_links`
-  (summary, carrier options, contracted без carrier, non-carrier link,
-  nominal ≠ internal, evidence required, CARRIER_IN_USE); оновлено очікування seed.
-  Frontend unit `tests/references.test.ts` для payloads.
+| ID | Evidence | Result |
+|---|---|---|
+| R-T01 | `test_rt01_approval_is_admin_and_contacts_are_scoped`, `test_other_organization_ids_are_not_accessible`, `test_rt19_credentials_and_rt21_area` | Passed |
+| R-T02 · R-T03 · R-T04 | `test_rt02_rt03_rt04_one_identity_many_roles_and_independent_site_fields` | Passed |
+| R-T05 · R-T06 · R-T07 · R-T09 · R-T10 · R-T11 · R-T12 · R-T13 | `test_rt05_to_rt13_crews_statuses_and_archive` | Passed |
+| R-T08 | `test_rt08_one_driver_cannot_be_booked_on_two_trucks_at_once` (two real connections: 201 / 409) | Passed |
+| R-T14 | `test_scenarios_r_t14_r_t21_to_r_t42` (V04 payload stays null; fit UNKNOWN) | Passed |
+| R-T15 | `test_rt15_tractor_trailer_coupling`, scenario test (cargo space from TRAILER) | Passed |
+| R-T16 · R-T17 · R-T20 | `test_rt16_rt17_typed_traits_and_rt20_poc` | Passed |
+| R-T18 | `test_rt01_…` (primary phone deactivated, backup promoted, old method kept as history) | Passed |
+| R-T19 | `test_rt19_credentials_and_rt21_area` (Dispatcher redaction, Read-only empty, no document numbers) | Passed for detail / list; there is no export endpoint yet |
+| R-T21 | `test_rt19_credentials_and_rt21_area`, scenario S11 (`Driver avoids Laredo, TX`; Dallas allowed; transit UNKNOWN) | Passed |
+| R-T22 | scenario S02 (`TRACKING` UNSATISFIED, simulator only) | Passed |
+| R-T23 | scenario S04 (one shipment, disjoint lines, no doubled totals) | Passed |
+| R-T24 | `test_saving_keeps_child_ids_and_status_needs_real_confirmations` | Passed |
+| R-T25 | `frontend/tests/navigation.test.ts` (navigation cancelled by the guard) + the shipment dirty guard (ADR 0017) | Passed (unit); browser back / reload check not automated |
+| R-T26 | scenario S08 (`CARRIER_RESOURCES` UNKNOWN, nulls kept) | Passed |
+| R-T27 | scenario test (`RESOURCE_NOT_OF_CARRIER` 422) | Passed |
+| R-T28 | scenario S09 (no receipt / inventory / fees created) | Passed |
+| R-T29 | scenario test (16 sites, `DEMO_POINT`, precision kept) + sites-map screenshot | Passed |
+| R-T30 | `test_facility_needs_full_address_and_coordinates_come_only_from_geocoding` (NOT_FOUND is not mappable; demo points are a separate status) | Passed |
+| R-T31 | same test: the API refuses client coordinates; Mapbox results are never stored, no paid mode | Passed |
+| R-T32 | `test_rt32_pickers_find_the_101st_record_and_keep_an_inactive_selection` | Passed |
+| R-T33 | `test_rt33_seed_is_repeatable_preserves_edits_and_reports_divergence` + CLI run above | Passed |
+| R-T34 | `test_rt34_seed_dry_run_writes_nothing_and_hosted_apply_is_refused` + CLI dry run | Passed |
+| R-T35 | `test_trip_sum_over_a_blank_row_does_not_crash` | Passed |
+| R-T36 | `test_two_admins_cannot_demote_each_other_at_once` | Passed |
+| R-T37 | `test_simulated_tracking_follows_the_route_and_respects_roles` (`expected_progress`, frozen route) | Passed |
+| R-T38 | `test_rt05_to_rt13_…` (archiving an assigned resource → 409 `RESOURCE_ASSIGNED`), contact history in `test_rt01_…` | Passed |
+| R-T39 | `test_fresh_migration_constraints_and_metadata` + the migration commands above | Passed |
+| R-T40 | screenshots at 1360 px and 390 px; table rows are focusable and open with Enter | Partly: keyboard path not automated, Edge E2E not run |
+| R-T41 | scenario test (demo clock vs wall clock: V06 is a team at `demo_as_of`, unassigned "now") | Passed |
+| R-T42 | scenario S12 (geometry, unknown weight, broker not approved as separate issues; draft saved) | Passed |
 
-| Check (Vercel Sandbox, Ubuntu, Python 3.12, PostgreSQL 18, 2026-12-15) | Результат |
-|---|---|
-| `ruff check` / `ruff format --check` (backend, scripts, api) | **Passed** |
-| `mypy --config-file backend/pyproject.toml backend/app` | **Passed**, 12 files |
-| `pytest backend/tests` з реальним PostgreSQL | **36 passed**, 1 deprecation warning |
-| `alembic upgrade head` → `0004_rls (head)`, `alembic check` | **Passed**; знайдено й виправлено bug у `0003` (FK до unique key, створеного пізніше) |
-| Synthetic seed на чистій БД | **Passed**: 6/6/3/2/3, readiness=True |
-| npm lint / typecheck / vitest / build | **Passed**; 10 tests, 3 files |
-| Vercel production `/api/v1/health/live` | **200** |
-| Vercel `/api/v1/health/ready` | **503** до підключення Supabase (очікувано) |
-| PostgreSQL 17 (Windows demo DB), e2e Playwright | **Not run** у цьому зрізі |
+### Phase 1 gates reviewed
 
-Наступний крок: локально `alembic upgrade head`, `python -m app.seed_demo_clean`,
-повний набір перевірок з README; після цього оновити цю таблицю фактичними
-результатами. HOS/ELD/CDL, maps і ETA лишаються наступними milestones.
+- Resources, RBAC on the new endpoints, organization scope and migration integrity: covered above.
+- Facility scope is enforced for users but there are still no facility-bound warehouse records
+  (they arrive with Phase 5).
+- Historical import stays at the dry run (Phase 3a); the synthetic packs do not depend on it. This
+  is a deferred gate, not a completed Phase 3.
 
-## Що доступно власниці (історичне, локальна інсталяція 2026-12-15)
+### Not implemented (plan R6 and later phases)
 
-ModuLoad запущена локально: **http://127.0.0.1:5173**. Відкрите окреме Edge
-вікно з demo Admin session. Перезапуск описано в README. Backend — 127.0.0.1:8000,
-PostgreSQL — 127.0.0.1:55432. PID app processes — ignored
-`.local/local-app-processes.json`; runtime не є Windows service.
+Local tasks, transport legs, receipts / handling units / inventory ledger, trip stops and
+allocations with segment capacity, loading / manifests / POD execution, finance allocations,
+optimizer, real tracking / HOS. Warehouses and cross-docks are directory records with plans only.
 
-- Login/logout, organization/role у header, реальні active counts на overview.
-- Parties: ролі, назва, нотатки; create/edit/deactivate.
-- Locations: CITY/FACILITY/UNRESOLVED, city/state/IANA timezone; unknown=null.
-- Equipment profiles: nominal/usable dimensions, floor spots/payload; unknown=null.
-- Пошук за назвою, include inactive, pagination, URL filters, refresh persistence.
-- Detail/editor, validation/error/conflict messages, reload latest, unsaved changes
-  guard для UI navigation та page unload, responsive layout.
-- Viewer читає записи; write заборонений і в UI, і на API.
-- Seed: 6 synthetic parties, 6 city references, DEMO_52FT (624 in nominal;
-  реальні dimensions/capacities=null). Browser test залишив власний inactive
-  synthetic party, зберігши історію; active counts після test — 6/6/1.
+## Resume point
 
-Згенеровані локальні паролі `demo.admin`/`demo.viewer` — тільки
-`.local/demo-accounts.json`. Helper `node scripts/open_demo.cjs` читає їх локально,
-відкриває project-owned browser profile та не друкує credentials.
+1. Owner review of branch `resources-r1` (local checkout: `git fetch origin` then
+   `git checkout resources-r1`).
+2. Local database: `alembic -c backend/alembic.ini upgrade head` (→ `0014_scenarios`), then
+   `python -m app.seed_scenarios` (dry run) and `python -m app.seed_scenarios --apply`.
+3. With the owner's go-ahead: apply `0013` / `0014` to Supabase (`btree_gist` in schema
+   `extensions`, RLS enabled and `anon` / `authenticated` revoked on the new tables), merge to
+   `main`, check `/api/v1/health/ready`, optionally load the synthetic pack with
+   `--emit-sql`.
+4. Next development slice: plan R6 step 1–2 (importer staging decision, local tasks).
 
-## Архітектура та реалізація (основа Phase 1; доповнення — в ADR 0006–0017)
+## History
 
-- FastAPI/SQLAlchemy/Alembic, React/TypeScript/Vite; ADR 0005 фіксує цей зріз.
-- Portable EDB PostgreSQL 17.12-4 завантажено з офіційного distribution,
-  SHA-256 перевірено до extraction. Runtime/data/logs у ignored `.local/postgres/`.
-  Docker не потрібен. Окремий bootstrap superuser; app role tms_demo без superuser,
-  CREATEDB/CREATEROLE. SCRAM, loopback bind.
-- Явні migrations `0001_organizations` → `0002_references`. Немає startup
-  create_all/migrate/seed/reset; destructive downgrade відхиляється.
-- Users/memberships/sessions, scoped reference tables, audit_events/command_receipts.
-  Membership підтримує масив roles; auth session має composite FK user/org.
-- Argon2 password hashes, opaque random cookie, SHA-256 token hash у DB,
-  expiration/revocation, HttpOnly/SameSite=Strict, CSRF та local Origin checks.
-- Server-side organization/role checks; foreign organization ID повертає 404.
-  Клієнт не може передати довірений organization_id у create/update payload.
-- Idempotency-Key з request hash, PostgreSQL transaction advisory lock, receipt,
-  audit і mutation у спільній транзакції. Повторний запит не дублює створення.
-  PATCH перевіряє version; stale update повертає 409.
-- Nullable optional fields нормалізуються; timezone IANA validation; decimal
-  quantities та timezone-aware timestamps. Відомі numeric measures > 0.
-- Явний synthetic seed повторюваний без overwrite edits/passwords; Excel не читає.
-- Python lock: 44 packages. npm lock включає Playwright; використано встановлений
-  Edge, браузер не завантажувався. UI не має зовнішніх fonts/maps/analytics.
-
-## Перевірки Phase 1 (історичні, 2026-12-15)
-
-Актуальні результати перевірок — у зрізах вище.
-
-Команди з project root, frontend-команди з `frontend/`.
-PG URL передано з ignored `.env` без друку credentials.
-
-| Команда / check | Результат |
-|---|---|
-| `ruff check backend scripts` | **Passed** |
-| `ruff format --check backend scripts` | **Passed**, 27 files |
-| `mypy --config-file backend/pyproject.toml backend/app` | **Passed**, 12 source files |
-| `python -m pytest backend/tests -q` з TMS_TEST_DATABASE_URL | **33 passed, 0 skipped**, 8.22 s, 1 deprecation warning |
-| `python -m pip check` | **Passed**, no broken requirements |
-| `alembic -c backend/alembic.ini upgrade head` на реальній DB | **Passed**, обидві migrations застосовані |
-| `alembic ... current` | **0002_references (head)** |
-| `alembic ... check` | **Passed**, no new upgrade operations detected |
-| PostgreSQL baseline integration | **Passed**, migrations у власній schema, повторний upgrade no-op, metadata/constraints; входить у 33 |
-| PostgreSQL reference/access integration | **6 passed**, входять у 33; isolation, role, CSRF/Origin, auth lifecycle, idempotency, stale version/audit, null/validation/search, повторний seed |
-| `npm.cmd run lint` | **Passed** |
-| `npm.cmd run typecheck` | **Passed** |
-| `npm.cmd test` | **7 passed**, 2 test files |
-| `npm.cmd run build` | **Passed**, Vite 8.4.4, 21 modules; JS 239.41 kB, CSS 9.14 kB; build не deployment |
-| `npm.cmd run test:e2e` | **1 passed**, 18.3 s, Edge; admin create/edit/refresh/search, viewer, 390px viewport |
-| Візуальний огляд browser screenshot | **Passed**: локальний equipment editor; screenshot у ignored .local/screenshots/ |
-| HTTP через Vite після restart | **200** на /api/v1/health/ready |
-| `node scripts/open_demo.cjs` | **Passed**, відкритий локальний Edge з admin session, credentials не надруковані |
-| Git ignore/status | Raw/staging, .env/.local, dependencies/build виключені; лише code/docs/config видимі |
-
-Реальні PG tests використовують окремі schemas/transactions та rollback власних
-змін; demo database не скидається. Browser E2E деактивує лише створений ним запис.
-Screenshot зроблений після login, без password fields; traces/video вимкнені.
-
-Попередній foundation milestone мав **26 passed / 1 skipped** backend та
-**7 passed** frontend; це історичний результат, не поточний PG gate.
-Попередній `scripts/smoke_local.py` пройшов HTTP/proxy без DB config
-(live=200/ready=503); його не повторено на зайнятих demo ports.
-
-## Збережені результати Phase 0
-
-- Початковий workspace: spec, 2 XLSX, IDE metadata; коду/tests/Git не було.
-  Створено branch `foundation/phase-0-1`; commits/staging/remote не створювалися.
-- AGENTS, README, .gitignore, .env.example, demo policy, dictionary, import profiles.
-- Read-only audit: 51 Local / 18 Chicago sheets, 3 blank sheets.
-  IMPORTANT DISPATCH INFO виключений до читання його worksheet cells.
-- Value-bearing non-whitespace rows: Local 37 420, Chicago 10 572 без excluded
-  sheet. Це не shipment counts. 8 source comparisons підтвердили спостереження
-  multi-PU/SUM; не затвердили commercial/physical/finance rules.
-- Source hashes після audit незмінні; report локальний у
-  `data/staging/workbook-audit.json`. Raw values не опубліковано.
-- Dependency downloads дозволені явно; початковий download approval blocker знято.
-  Локальні tests/build виконано з дозволеним sandbox escalation.
-
-## Обмеження та наступні кроки (актуально)
-
-- Не реалізовано: склад (receipt/inventory/bins), локальні задачі, outbound
-  allocations, фінанси (інвойси, settlement), import staging/commit (Phase 3b+ чекає
-  dry-run звіту власниці), реальний трекінг (симулятор прихований).
-- Ролі Admin/Dispatcher/Read-only — запропоновані для прототипу (ADR 0008), не
-  затверджена production matrix. O01–O15 зі spec залишаються OPEN.
-- Hosted-стенд — тестовий, лише синтетичні дані; production security не заявляється
-  (немає security audit, backup/restore не перевірені).
-- Навігація назад/вперед браузером (зміна hash) не блокується guard'ом незбережених
-  змін; reload/закриття вкладки та навігація в застосунку — блокуються.
-- Межі тижня/місяця на дашборді — у UTC.
-
-Raw Excel залишаються локальними. Немає historical import, source uploads,
-external integrations, deployment, destructive migrations/reset чи automatic commits.
+Earlier slice reports (2026-12-15 / 16) are summarized in the milestone table; details live in the
+ADRs and the Git history. Highlights: the first PostgreSQL gate passed on a local PostgreSQL 17.12
+(Windows) with 36 backend tests; the hosted stand went live on Vercel + Supabase (ADR 0007); the
+review-fix slice finished with 102 backend and 32 frontend tests before merge.

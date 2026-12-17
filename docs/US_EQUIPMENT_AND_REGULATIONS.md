@@ -1,67 +1,66 @@
-# US equipment та правила часу: довідкові джерела
+# US equipment and time rules: reference sources
 
-Перевірено 2026-12-15. Це source research для ModuLoad, не сертифікація unit,
-carrier або legal compliance. Різні model years, roof/wheelbase/body/upfit
-мають різні usable dimensions і payload; не застосовувати максимуми різних
-конфігурацій до однієї машини.
+Checked 2026-12-15. This is source research for ModuLoad, not a certification of any unit,
+carrier or legal compliance. Model years, roof / wheelbase / body / upfit options have
+different usable dimensions and payloads; never apply the maxima of different
+configurations to one vehicle.
 
-## Публічні приклади для каталогу
+## Public catalog examples
 
-| Приклад US configuration | Внутрішні L × W × H, in | Payload, lb | Джерело / межі |
+| US configuration example | Interior L × W × H, in | Payload, lb | Source / limits |
 |---|---|---|---|
-| Penske 12-ft small box | 144 × 78 × 73 | до 3,100 | Typical rental fleet, не конкретний unit |
-| Penske 16-ft small box | 192 × 91 × 78 | до 4,300 | Typical rental fleet |
-| Penske 22-ft box | 263 × 97 × 97 | до 10,000 | Nominal 264 in ≠ internal 263 in |
-| Penske 26-ft box | 311 × 97 × 97 | до 10,000 | Nominal 312 in ≠ internal 311 in |
-| Sprinter WORKER, 144-in wheelbase, standard roof, MY2027 lineup | 133 × 70 × 68 | 4,211 | GVWR 9,050; wheelhouse width 53; rear door W/H 61/61 |
-| 52-ft trailer | unknown × unknown × unknown | unknown | Власниця підтвердила nominal 624 in, не виробника/usable capacity |
+| Penske 12-ft small box | 144 × 78 × 73 | up to 3,100 | Typical rental fleet, not a specific unit |
+| Penske 16-ft small box | 192 × 91 × 78 | up to 4,300 | Typical rental fleet |
+| Penske 22-ft box | 263 × 97 × 97 | up to 10,000 | Nominal 264 in ≠ interior 263 in |
+| Penske 26-ft box | 311 × 97 × 97 | up to 10,000 | Nominal 312 in ≠ interior 311 in |
+| Sprinter WORKER, 144-in wheelbase, standard roof, MY2027 lineup | 133 × 70 × 68 | 4,211 | GVWR 9,050; wheelhouse width 53; rear door W / H 61 / 61 |
+| 52-ft trailer | unknown × unknown × unknown | unknown | The owner confirmed nominal 624 in, not the manufacturer or usable capacity |
 
-Penske прямо зазначає, що specs типового rental fleet різняться за make/model/year:
+Penske states that the specs of its typical rental fleet vary by make / model / year:
 [US fleet dimensions](https://www.pensketruckrental.com/trucks-and-vans/).
-Ці приклади не описують усі commercial straight trucks. Наприклад,
+These examples do not describe all commercial straight trucks. For example,
 [Penske CDL commercial box trucks](https://www.pensketruckrental.com/commercial-truck-rental/commercial-trucks/medium-duty-trucks/22-26-foot-box-truck-cdl-required/common-questions)
-мають інші заявлені payload limits; типова довжина сама не визначає payload.
+list different payload limits; a typical length alone does not define payload.
 
-[Mercedes-Benz US cargo van lineup](https://www.mbvans.com/en/sprinter/cargo-van):
-на момент перевірки visible lineup містить MY2027, хоча SEO title згадує 2026.
-Для наведеного прикладу взято одну конфігурацію WORKER 144 standard roof;
-wheelbase 144 in, exterior length 234 in та cargo bed 133 in — різні виміри.
-GVWR не є payload; GCWR у каталозі не означає, що кожен solo van працює як combination.
+[Mercedes-Benz US cargo van lineup](https://www.mbvans.com/en/sprinter/cargo-van): at the
+time of checking, the visible lineup was MY2027 although the SEO title mentioned 2026. The
+example uses one configuration, WORKER 144 standard roof; the 144-in wheelbase, the 234-in
+exterior length and the 133-in cargo bed are different measures. GVWR is not payload; a GCWR
+in the catalog does not mean every solo van operates as a combination.
 
-Власниця окремо підтвердила internal range **200–322 in** для straight variants.
-Це безперервне введення виміру, не enum 22/24/26 ft. Custom sizes дозволені.
+The owner separately confirmed an interior range of **200–322 in** for straight variants.
+It is a continuous measurement input, not an enum of 22 / 24 / 26 ft. Custom sizes are allowed.
 
-## HOS, ELD, CDL і planning
+## HOS, ELD, CDL and planning
 
-FMCSA описує applicability для interstate commercial operations, зокрема
-поріг 10,001 lb за applicable rated/actual vehicle або combination weight;
-placard-required hazmat та passenger criteria — окремі підстави.
-Отже Sprinter/cargo van не є універсально exempt тільки через назву.
+FMCSA describes applicability for interstate commercial operations, including the
+10,001 lb threshold for the applicable rated / actual vehicle or combination weight;
+placard-required hazmat and passenger criteria are separate grounds. A Sprinter or cargo van
+is therefore not universally exempt because of its name.
 [FMCSA applicability](https://www.fmcsa.dot.gov/faq/how-do-i-determine-whether-i-am-subject-fmcsas-safety-regulations),
-[rated/actual weight guidance](https://www.fmcsa.dot.gov/regulations/if-vehicles-gvwr-plate-andor-vin-number-are-missing-its-actual-gross-weight-10001).
+[rated / actual weight guidance](https://www.fmcsa.dot.gov/regulations/if-vehicles-gvwr-plate-andor-vin-number-are-missing-its-actual-gross-weight-10001).
 
-Для стандартних property-carrying HOS: до 11 driving hours після 10 consecutive
-off-duty; 14-hour driving window; 30-minute interruption після 8 cumulative
-driving hours; 60/70 duty hours за 7/8 днів. Exceptions, split sleeper, cycle,
-jurisdiction та actual clocks треба оцінювати окремо, не припускати повний
-новий clock при кожному shipment.
+Standard property-carrying HOS: up to 11 driving hours after 10 consecutive off-duty hours;
+a 14-hour driving window; a 30-minute interruption after 8 cumulative driving hours; 60 / 70
+duty hours in 7 / 8 days. Exceptions, split sleeper, cycle, jurisdiction and actual clocks
+must be assessed separately; never assume a fresh clock for every shipment.
 [FMCSA HOS summary](https://www.fmcsa.dot.gov/regulations/hours-service/summary-hours-service-regulations).
 
-ELD exemption не дорівнює HOS exemption: наприклад, short-haul timecard rules
-можуть прибирати RODS/ELD requirement, а не всі driving/duty limits.
+An ELD exemption is not an HOS exemption: for example, short-haul timecard rules can remove
+the RODS / ELD requirement but not all driving / duty limits.
 [FMCSA ELD rule](https://www.fmcsa.dot.gov/hours-service/elds/general-information-about-eld-rule).
-Non-CDL також не є синонімом non-HOS. Intrastate rules/спеціальні exceptions
-не реалізовані. Навіть assessed non-HOS service не означає unlimited driving:
-availability, operational rest policy і appointments потрібні для ETA.
+Non-CDL is not a synonym for non-HOS either. Intrastate rules and special exceptions are not
+implemented. Even an assessed non-HOS service does not mean unlimited driving: availability,
+an operational rest policy and appointments are needed for an ETA.
 
-Майбутні planning inputs: operation/jurisdiction, actual/rated single/combination
-weights, hazmat applicability, assessed HOS/ELD regime + evidence/date/reviewer,
-remaining driving/duty/cycle clocks, breaks/rest, availability, service/waiting
-та consolidation dwell. UNKNOWN блокує висновок «feasible» там, де ці дані потрібні.
+Future planning inputs: operation / jurisdiction, actual / rated single / combination weights,
+hazmat applicability, the assessed HOS / ELD regime with evidence / date / reviewer, remaining
+driving / duty / cycle clocks, breaks / rest, availability, service / waiting and
+consolidation dwell. UNKNOWN blocks a "feasible" conclusion wherever these data are needed.
 
 ## Maps
 
-Maps requirement CONFIRMED. Map display, geocoding, road distance/time matrix,
-truck-safe routing та live tracking — окремі adapters. Generic car route не
-доводить clearance/weight/hazmat access. Provider/licensing та передача addresses
-зовнішньому API лишаються OPEN; цей milestone не виконує таких integrations.
+The maps requirement is CONFIRMED. Map display, geocoding, a road distance / time matrix,
+truck-safe routing and live tracking are separate adapters. A generic car route does not
+prove clearance / weight / hazmat access. Providers in use: Mapbox (display, ADR 0009),
+US Census Geocoder (addresses, ADR 0012) and HERE (truck routes, ADR 0011).

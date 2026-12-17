@@ -98,7 +98,6 @@ export function TrackingPanel({ shipmentId, status, identity, writable }: { ship
     if (!instance) return;
     if (instance.loaded()) drawRoad(instance); else instance.on('load', () => drawRoad(instance));
     // drawRoad reads refs only; re-run on route changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [road]);
 
   useEffect(() => () => { map.current?.remove(); map.current = null; }, []);

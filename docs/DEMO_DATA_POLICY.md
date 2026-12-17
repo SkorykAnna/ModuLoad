@@ -1,16 +1,23 @@
-# Політика навчальних даних
+# Demo data policy
 
-- Оригінали `data/raw/` лише читати. Не перейменовувати і не переписувати.
-- Raw Excel, staging reports, fingerprints, exports, uploads, DB dumps,
-  локальні credentials та журнали не потрапляють у Git.
-- Не читати клітинки `IMPORTANT DISPATCH INFO`, не використовувати контакти,
-  operational restrictions або credentials звідти навіть у demo.
-- Не надсилати workbooks чи derived values зовнішнім API або telemetry.
-- Для публічних fixtures: вигадані identifiers/parties, `example.test`,
-  жодних реальних адрес, людей, телефонів. Явний `app.seed_demo_clean` додає лише
-  synthetic reference data з `origin=DEMO_SYNTHETIC`; не читає Excel та не створює
-  shipments, custody events, inventory або trips. Повторний seed не переписує edits.
-- Source-derived history відокремлена від `DEMO_SYNTHETIC` events. Історичний
-  `Delivered` не є підставою створити timestamp, POD або stock movement.
-- Немає reset/import/dispatch команд у foundation. Додавати лише у відповідній
-  фазі з review, idempotency, перевіркою demo environment та тестами.
+- Originals in `data/raw/` are read-only. Never rename or rewrite them.
+- Raw Excel, staging reports, fingerprints, exports, uploads, database dumps, local
+  credentials and logs never go into Git.
+- Do not read the cells of `IMPORTANT DISPATCH INFO`; do not use contacts, operational
+  restrictions or credentials from it, not even in a demo.
+- Never send workbooks or derived values to external APIs or telemetry.
+- Public fixtures: invented identifiers and parties, `example.test` e-mail domains,
+  +1 202 555 01xx phone numbers, no real people, phones or private addresses.
+- `python -m app.seed_demo_clean` adds only synthetic reference data with
+  `origin = DEMO_SYNTHETIC`; it does not read Excel and creates no custody events, inventory
+  or trips. Re-running it never rewrites edits.
+- `python -m app.seed_scenarios` (dataset `resource-demo-v1`, plan §12–13) adds the synthetic
+  resource / scenario pack: fictional contacts and addresses and authored approximate map
+  points (`DEMO_POINT`, labelled "approximate demo point"). A display address is never
+  presented as a verified real building. It is a dry run unless `--apply` is given, keeps
+  edited fixtures and reports them with `--verify`. It never writes receipts, inventory,
+  fees, trips or actual pickup / delivery events.
+- Source-derived history is kept separate from `DEMO_SYNTHETIC` events. A historical
+  `Delivered` is no basis for creating a timestamp, a POD or a stock movement.
+- Reset / historical import / dispatch commands are added only in their own phase with a
+  review, idempotency, a demo-environment check and tests.
