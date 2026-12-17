@@ -90,9 +90,18 @@ def test_three_shipments_segments_publish_dispatch_and_conservation(workspace):
     assert [a["quantity"] for a in revision["allocations"]] == [
         a["quantity"] for a in published.json()["allocations"]
     ]
+    # Freight of the first stop (F02: S01 and S04-B) is confirmed on board before dispatch.
+    version = published.json()["version"]
+    for row in published.json()["allocations"]:
+        if row["pickup_stop"] == 0:
+            body = {"allocation_id": row["id"], "kind": "PICKUP", "quantity": row["quantity"],
+                    "occurred_at": "2026-01-05T15:00:00+00:00"}  # fmt: skip
+            picked = post(client, f"/api/v1/trips/{t['id']}/execution/events", headers, body)
+            assert picked.status_code == 201, picked.text
+            version = picked.json()["version"]
     dispatched = client.patch(f"/api/v1/trips/{t['id']}", headers=headers,
-                              json={"version": published.json()["version"],
-                                    "status": "DISPATCHED"})  # fmt: skip
+                              json={"version": version, "status": "DISPATCHED"})  # fmt: skip
+
     assert dispatched.status_code == 200, dispatched.text
     final = put_plan(client, headers, t["id"], dispatched.json()["version"], ["F03", "F04"], [])
     assert final.status_code == 409 and final.json()["code"] == "PLAN_LOCKED"
