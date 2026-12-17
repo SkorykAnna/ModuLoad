@@ -8,11 +8,10 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 
 | Place | State (2026-12-17) |
 |---|---|
-| `main` (GitHub) → https://moduload.vercel.app | R0–R5 merged (`679756f`), production deployment READY, `/api/v1/health/ready` = 200 |
-| branch `r6` | plan R6 steps 2–5 (migrations `0015`–`0018`) and the R-T25 fix; all checks below pass; not merged yet |
-| hosted database (Supabase) | revision **`0014_scenarios`**: migrations 0013 / 0014 applied before the merge, `btree_gist` in schema `extensions`, RLS on every public table (31 feature definitions) |
-| hosted demo data | `resource-demo-v1` not loaded yet: the owner runs `.local\seed_hosted.cmd` (asks for the Supabase connection string, never stores it) |
-| a local Windows installation | `.local\update_local.cmd` brings code, packages, migrations, seeds and npm packages up to date; its log is `.local\update_local.log` |
+| `main` (GitHub) → https://moduload.vercel.app | R0–R6 merged (`7a446ed`), production deployment READY, `/api/v1/health/ready` = 200 |
+| hosted database (Supabase) | revision **`0018_execution`**: migrations 0015–0018 applied before the merge; RLS on every public table |
+| hosted demo data | `resource-demo-v1` not loaded yet: run `.local/seed_hosted.py` from PyCharm (a masked window asks for the Supabase connection string; it is never stored) |
+| the owner's Windows copy | on `main`; the earlier uncommitted R6 draft is kept in `git stash`; `.local/update_local.py` migrates the local database and reloads the demo pack |
 
 ## Milestones
 
@@ -28,10 +27,10 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 3a — import dry run (ADR 0010) | local read-only reader, profiles, classifier, value-free report | Unit tests; the real dry run is run by the owner locally |
 | Truck routing (ADR 0011), addresses (ADR 0012), rate con PDF (ADR 0013), brand (ADR 0014), trips (ADR 0015), overview (ADR 0016) | as described in the ADRs | Passed |
 | Phase 3b — importer staging / review / commit | **Deferred** (ADR 0019): needs approved profiles and a reviewed selection; the synthetic packs do not depend on it | Gate recorded, not passed |
-| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`) | **Passed on branch `r6`** |
-| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed on branch `r6`** |
-| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed on branch `r6`** |
-| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed on branch `r6`** |
+| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`) | **Passed** |
+| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed** |
+| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed** |
+| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed** |
 | Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
 
 ## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
@@ -69,7 +68,7 @@ importer SUM fix.
   authored demo points, 10 crews, 12 shipments S01–S12 with requirements and carrier assignments,
   contacts and traits; 66 fixtures in the manifest.
 
-## Plan R6 — operational execution (branch `r6`, 2026-12-17)
+## Plan R6 — operational execution (2026-12-17)
 
 Decisions: [ADR 0019](decisions/0019-operational-custody.md). API (all under `/api/v1`):
 
@@ -93,7 +92,7 @@ Master-spec acceptance covered by tests (`backend/tests/integration/`):
 | FR-05 / FR-07: dispatch needs first-stop freight on board; immutable manifest; delivered / short / damaged / refused; refused stays on board until returned (on hold); complete only when nothing is on board; POD separate from delivery | `test_execution.py` |
 | Golden E2E | `frontend/e2e/operations.spec.ts` in Microsoft Edge: local pickup → keyboard receipt → plan publish → load → dispatch → deliver → POD, and a 390 px Warehouse view |
 
-### Checks on branch `r6` (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
+### Checks before the R6 merge (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, 2026-12-17)
 
 | Check | Command | Result |
 |---|---|---|
@@ -144,7 +143,7 @@ All backend tests below ran on real PostgreSQL in the run above.
 ### Phase 1 gates reviewed
 
 - Resources, RBAC on the new endpoints, organization scope and migration integrity: covered above.
-- Facility scope now applies to warehouse receipts, units and stock (Phase 5, branch `r6`).
+- Facility scope now applies to warehouse receipts, units and stock (Phase 5).
 - Historical import stays at the dry run (Phase 3a); the synthetic packs do not depend on it. This
   is a deferred gate, not a completed Phase 3.
 
@@ -160,11 +159,9 @@ All backend tests below ran on real PostgreSQL in the run above.
 
 ## Resume point
 
-1. Hosted: apply migrations `0015`–`0018` to Supabase, then merge `r6` into `main` (the health
-   check compares the schema revision).
-2. Local: pull `main`, run `.local/update_local.py` from PyCharm (migrates to `0018`).
-3. Hosted demo data: run `.local\seed_hosted.cmd` once.
-4. Next: Local Schedule in the base time zone; finance allocations (Phase 8).
+1. Hosted demo data: run `.local/seed_hosted.py` from PyCharm once.
+2. Local: run `.local/update_local.py` from PyCharm after each pull (migrates to the current head).
+3. Next: Local Schedule in the base time zone; finance allocations (Phase 8).
 
 ## History
 
