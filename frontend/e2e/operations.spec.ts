@@ -90,8 +90,8 @@ test('local pickup, receiving, load plan, loading, delivery and POD', async ({ p
   await plan.getByRole('button', { name: 'Publish plan' }).click();
   await expect(plan).toContainText('Published revision 1');
   const execution = page.getByRole('region', { name: 'Loading and delivery' });
-  await execution.getByLabel('Freight').selectOption({ index: 1 });
-  await execution.getByLabel('Event').selectOption('LOAD');
+  await execution.getByLabel('Freight', { exact: true }).selectOption({ index: 1 });
+  await execution.getByLabel('Event', { exact: true }).selectOption('LOAD');
   await execution.getByRole('button', { name: /Confirm loaded from stock/ }).click();
   await expect(execution).toContainText('On board now: 6.00');
   await page.screenshot({ path: path.join(shots, 'r6-trip-plan.png'), fullPage: true });
@@ -101,11 +101,11 @@ test('local pickup, receiving, load plan, loading, delivery and POD', async ({ p
   await call.send('patch', `/trips/${trip.id}`, { version: current.version, status: 'DISPATCHED' });
   await page.reload();
   await expect(execution).toContainText('Manifest frozen at dispatch');
-  await execution.getByLabel('Freight').selectOption({ index: 1 });
-  await execution.getByLabel('Event').selectOption('DELIVER');
+  await execution.getByLabel('Freight', { exact: true }).selectOption({ index: 1 });
+  await execution.getByLabel('Event', { exact: true }).selectOption('DELIVER');
   await execution.getByRole('button', { name: /Confirm delivered/ }).click();
   await expect(execution).toContainText('On board now: 0.00');
-  await execution.getByLabel('Shipment').selectOption(shipment.id);
+  await execution.getByLabel('Shipment', { exact: true }).selectOption(shipment.id);
   await execution.getByLabel('POD reference').fill('POD-E2E-1');
   await execution.getByRole('button', { name: 'Record POD' }).click();
   await expect(execution).toContainText('POD-E2E-1');
