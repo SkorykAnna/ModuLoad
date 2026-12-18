@@ -27,7 +27,10 @@ async function signIn(page: Page, username: string) {
     await page.getByLabel('Username', { exact: true }).fill(username);
     await page.getByLabel('Password', { exact: true }).fill(credentials[username]);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByText(username, { exact: false })).toBeVisible();
+    // The signed-in user shows in the account menu.
+    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Account' }).getByText(username, { exact: false })).toBeVisible();
+    await page.keyboard.press('Escape');
   } catch { throw new Error('Local demo sign-in failed; credentials omitted from diagnostics.'); }
 }
 
