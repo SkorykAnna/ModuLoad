@@ -11,8 +11,8 @@ import { rememberRecord, SearchSelect, useRecords } from './SearchSelect';
 import { StopConfirmations } from './StopConfirmations';
 import { ShipmentDocuments } from './ShipmentDocuments';
 import { ShipmentFitPanel } from './ShipmentFitPanel';
-import {
 import { useUnsavedChanges } from '../app/unsaved';
+import {
   blankCargo, blankShipment, blankStop, draftFrom, evidenceMissing, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
 } from './shipmentModel';
