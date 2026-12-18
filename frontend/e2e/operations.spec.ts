@@ -59,6 +59,15 @@ test('local pickup, receiving, load plan, loading, delivery and POD', async ({ p
   const shipment = await call.get(`/shipments/${sid('S09')}`);
   const cargo = shipment.cargo_lines[0];
   const start = new Date(Date.now() - 3 * 3600000);
+  // A pickup at the shipper needs its BOL and cargo photo on file first (ADR 0020 / 0025).
+  const stop = shipment.stops.find((item: { id: string }) => item.id === cargo.pickup_stop_id);
+  for (const [kind, bytes] of [['BOL', Buffer.from('%PDF-1.4\n% e2e BOL\n')], ['CARGO_PHOTO', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24)])]] as const) {
+    const uploaded = await page.request.post(`/api/v1/shipments/${shipment.id}/documents?kind=${kind}&stop_id=${stop.id}`, {
+      headers: { Origin: 'http://127.0.0.1:5173', 'X-CSRF-Token': (await (await page.request.get('/api/v1/auth/session')).json()).csrf_token, 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/octet-stream' },
+      data: bytes,
+    });
+    expect(uploaded.ok(), `upload ${kind}: ${uploaded.status()}`).toBeTruthy();
+  }
   const task = await call.send('post', '/local-tasks', {
     title: 'E2E S09 pickup', task_type: 'PICKUP', planned_start: start.toISOString(), planned_end: new Date(start.getTime() + 3600000).toISOString(),
     driver_id: sid('D03'), vehicle_id: sid('V03'),
