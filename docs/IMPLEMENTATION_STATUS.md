@@ -9,7 +9,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Place | State (2026-12-17) |
 |---|---|
 | `main` (GitHub) → https://moduload.vercel.app | R0–R6 and shipment documents merged, production deployment READY, `/api/v1/health/ready` = 200 |
-| hosted database (Supabase) | revision **`0019_documents`**: migrations 0015–0019 applied before their merges; RLS on every public table |
+| hosted database (Supabase) | revision **`0019_documents`** (`0020_roles` is applied before the roles merge); RLS on every public table |
 | hosted demo data | `resource-demo-v1` loaded with `.local/seed_hosted.py` (verify: 66 fixtures, none missing or edited) |
 | the owner's Windows copy | on `main`; the earlier uncommitted R6 draft is kept in `git stash`; `.local/update_local.py` migrates the local database and reloads the demo pack |
 
@@ -31,6 +31,7 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed** |
 | Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed** |
 | Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed** |
+| Roles and approvals (ADR 0022) | owner / admin / dispatcher / accounting / HR / safety / warehouse / read-only; area guards; dispatcher fleet changes queued for admin approval; owner-only user admin, ownership transfer (`0020`) | **Passed** |
 | Time zones (ADR 0021) | site zone from the map point (offline), facility-local appointment / pickup / delivery / receipt / local task times, header clock with a display-zone picker; admin-set first passwords | **Passed** |
 | Shipment documents (ADR 0020) | rate confirmation kept from the import, BOL + cargo photo before a pickup, POD file to close, soft removal, viewer cannot open files (`0019`) | **Passed** |
 | Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
@@ -110,6 +111,23 @@ the rate-confirmation import stores the PDF; the trip's delivery panel uploads t
 Checks (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18): ruff and mypy clean; `alembic upgrade
 head`, `check`, downgrade to `0018_execution` and back; **127 backend tests passed**; frontend
 lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation passed.
+
+## Roles and approvals (2026-12-18)
+
+Decision: [ADR 0022](decisions/0022-roles-and-approvals.md). Migration `0020_roles`
+(roles constraint, one owner per organization, `change_requests`).
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Dispatcher driver change is queued (202), deduplicated, notes save at once; admin approves by replaying the exact call; tampered or repeated approval refused; rejection with a note; dispatcher cannot approve | `test_roles.py::test_dispatcher_asks_admin_approves_or_rejects`, `test_directories.py::test_rt19…` (credential via approval) | Passed |
+| Owner alone adds users and gives roles; OWNER not grantable; admins reset passwords and switch accounts off, not for the owner; HR edits drivers directly but sees no freight; accounting reads freight but cannot write; ownership transfer | `test_roles.py::test_owner_admin_and_area_roles` | Passed |
+| Two racing role changes leave the owner in charge; two admins booking one driver: one wins | `test_admin_concurrency.py` | Passed |
+| UI: hint on the driver form, approval notice instead of an error, Approvals badge, field-by-field “now → requested”, Approve applies the change | Edge walk-through on the seeded sandbox | Passed |
+
+Checks on branch `roles`: ruff, ruff format, mypy clean; migrations up / check / down to
+`0019_documents` / up; **133 backend tests passed**; frontend lint, typecheck, **54 vitest
+tests**, build; Edge E2E **3 passed** (navigation, operations, reference workspace incl. phone
+width — the header clock now wraps on phones).
 
 ## Time zones and user passwords (2026-12-17)
 

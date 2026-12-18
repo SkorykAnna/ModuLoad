@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { actionHeaders, errorMessage, request, type Identity, type Kind, type Page, type RecordData, type ResourceOption } from '../api/client';
+import { actionHeaders, ApprovalRequested, errorMessage, type Identity, type Kind, type Page, type RecordData, request, type ResourceOption } from '../api/client';
 import { labels, navigate, type Route } from '../app/navigation';
 import { canWrite, changesNeedApproval } from '../app/permissions';
 
@@ -174,7 +174,13 @@ export function RecordEditor({ kind, id, identity, onSaved, onClose, embedded = 
     try {
       const saved = await request<RecordData>(`/references/${kind}${original ? `/${original.id}` : ''}`, { method: original ? 'PATCH' : 'POST', headers: actionHeaders(identity, key.current), body: JSON.stringify(payload) });
       setOriginal(saved); setForm(fromRecord(saved)); setDirty(false); dirtyRef.current = false; key.current = crypto.randomUUID(); onSaved(saved);
-    } catch (problem) { setError(errorMessage(problem)); }
+    } catch (problem) {
+      // Queued for an admin: the record stays as it is until approved, so the form shows it again.
+      if (problem instanceof ApprovalRequested) {
+        setDirty(false); dirtyRef.current = false; key.current = crypto.randomUUID();
+        if (original) setForm(fromRecord(original)); else onClose();
+      } else setError(errorMessage(problem));
+    }
     finally { setSaving(false); }
   }
   return <section className={embedded ? 'editor embedded-editor' : 'editor panel'} aria-labelledby="editor-title">
