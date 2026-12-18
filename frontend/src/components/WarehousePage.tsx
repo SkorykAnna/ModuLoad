@@ -3,9 +3,10 @@ import { actionHeaders, errorMessage, request, type Identity } from '../api/clie
 import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
 import { displayZone, formatIn, fromZonedInput, nowIn, useDisplayZone, zoneLabel } from '../app/timeZone';
+import { useUnsavedChanges } from '../app/unsaved';
 
 type Facility = { id: string; name: string; city: string | null; state: string | null; timezone: string | null; capabilities: string[] };
-type Expected = { leg_id: string; task_id: string; task_title: string; task_state: string; shipment_id: string; shipment_ref: string; cargo_line_id: string; commodity: string | null; quantity_unit: string; expected: string; picked: string; received: string; ready_to_receive: string; not_picked_up: string };
+type Expected = { leg_id: string | null; allocation_id: string | null; task_id: string; task_title: string; task_state: string; shipment_id: string; shipment_ref: string; cargo_line_id: string; commodity: string | null; quantity_unit: string; expected: string; picked: string; received: string; ready_to_receive: string; not_picked_up: string };
 type Balance = { on_hand: string; hold: string; reserved: string; available: string };
 type Unit = Balance & { id: string; label: string; facility_name: string | null; shipment_id: string; shipment_ref: string | null; quantity_unit: string; bin: string | null; version: number; created_at: string };
 type Movement = { id: string; kind: string; quantity: string | null; bin: string | null; reason: string | null; occurred_at: string };
@@ -65,6 +66,8 @@ function Inbound({ facility, zone, identity, writer, onReceived }: { facility: s
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Expected | null>(null);
   const [form, setForm] = useState({ quantity: '', damaged: '0', bin: '', time: localNow(zone), notes: '' });
+  const [startedAs, setStartedAs] = useState('');
+  const markClean = useUnsavedChanges('the receipt form', open !== null && JSON.stringify(form) !== startedAs);
   const [busy, setBusy] = useState(false);
   const send = useCommand(identity);
   useEffect(() => {
@@ -75,25 +78,27 @@ function Inbound({ facility, zone, identity, writer, onReceived }: { facility: s
   }, [facility]);
   function start(item: Expected) {
     setOpen(item); setError('');
-    setForm({ quantity: item.ready_to_receive, damaged: '0', bin: '', time: localNow(zone), notes: '' });
+    const fresh = { quantity: item.ready_to_receive, damaged: '0', bin: '', time: localNow(zone), notes: '' };
+    setForm(fresh); setStartedAs(JSON.stringify(fresh));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!open) return;
     setBusy(true); setError('');
     try {
-      const unit = await send<Unit>('/warehouse/receipts', { facility_id: facility, shipment_id: open.shipment_id, cargo_line_id: open.cargo_line_id, leg_id: open.leg_id, quantity: form.quantity, damaged_quantity: form.damaged || '0', bin: form.bin || null, received_at: withOffset(form.time, zone), notes: form.notes || null });
+      const unit = await send<Unit>('/warehouse/receipts', { facility_id: facility, shipment_id: open.shipment_id, cargo_line_id: open.cargo_line_id, leg_id: open.leg_id, allocation_id: open.allocation_id, quantity: form.quantity, damaged_quantity: form.damaged || '0', bin: form.bin || null, received_at: withOffset(form.time, zone), notes: form.notes || null });
+      setOpen(null); markClean();
       onReceived(unit.id);
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
   }
   return <section className="panel">
     <h2>Expected inbound</h2>
-    <p className="field-hint">Freight on local legs bound for this site. Only quantity that was actually picked up can be received.</p>
+    <p className="field-hint">Freight on local legs and trips bound for this site. Only quantity actually picked up (or delivered here by a trip) can be received.</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
     {items && !items.length && <p className="empty-state">Nothing is on its way to this site.</p>}
-    {!!items?.length && <div className="table-scroll"><table><thead><tr><th>Shipment</th><th>Cargo</th><th>Local task</th><th>Picked up</th><th>Received</th><th>Ready to receive</th><th>Not picked up</th>{writer && <th><span className="visually-hidden">Action</span></th>}</tr></thead>
-      <tbody>{items.map(item => <tr key={item.leg_id}><td>{item.shipment_ref}</td><td>{item.commodity ?? 'Cargo'} · {item.quantity_unit}</td><td>{item.task_title}<br /><span className="field-hint">{item.task_state}</span></td><td>{item.picked}</td><td>{item.received}</td><td><strong>{item.ready_to_receive}</strong></td><td>{item.not_picked_up}</td>
+    {!!items?.length && <div className="table-scroll"><table><thead><tr><th>Shipment</th><th>Cargo</th><th>Local task or trip</th><th>Picked up</th><th>Received</th><th>Ready to receive</th><th>Not picked up</th>{writer && <th><span className="visually-hidden">Action</span></th>}</tr></thead>
+      <tbody>{items.map(item => <tr key={item.leg_id ?? item.allocation_id ?? item.task_id}><td>{item.shipment_ref}</td><td>{item.commodity ?? 'Cargo'} · {item.quantity_unit}</td><td>{item.task_title}<br /><span className="field-hint">{item.task_state}</span></td><td>{item.picked}</td><td>{item.received}</td><td><strong>{item.ready_to_receive}</strong></td><td>{item.not_picked_up}</td>
         {writer && <td><button disabled={Number(item.ready_to_receive) <= 0} onClick={() => start(item)}>Receive {item.shipment_ref}</button></td>}</tr>)}</tbody></table></div>}
     {open && writer && <form className="record-form" onSubmit={submit} aria-label="Receive freight"><h3>Receive {open.shipment_ref} · {open.commodity ?? 'Cargo'}</h3>
       <label>Received quantity ({open.quantity_unit})<input type="number" min="0.01" step="0.01" max={open.ready_to_receive} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></label>

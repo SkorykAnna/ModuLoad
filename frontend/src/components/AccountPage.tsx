@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import { describeRoles } from '../app/permissions';
+import { useUnsavedChanges } from '../app/unsaved';
 import { PasswordChange } from './PasswordChange';
 
 export function AccountPage({ identity, onChanged }: { identity: Identity; onChanged: (next: Identity) => void }) {
@@ -9,6 +10,7 @@ export function AccountPage({ identity, onChanged }: { identity: Identity; onCha
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  useUnsavedChanges('your profile', fullName !== (identity.full_name ?? '') || email !== (identity.email ?? ''));
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setSaved(false);
     try {

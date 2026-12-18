@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { useUnsavedChanges } from '../app/unsaved';
+import { actionHeaders, ApprovalRequested, errorMessage, request, type Identity } from '../api/client';
 import { words, type Area, type Credentials } from './directoryModel';
 
 const DOCUMENT = ['NOT_RECORDED', 'PENDING_REVIEW', 'VERIFIED', 'EXPIRED', 'NOT_HELD'];
@@ -14,6 +15,11 @@ export function CredentialsPanel({ driverId, identity, writable }: { driverId: s
   const [areaDraft, setAreaDraft] = useState<Area[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openedAs, setOpenedAs] = useState({ credential: '', areas: '' });
+  useUnsavedChanges('the driver documents', (editing !== null && JSON.stringify(editing) !== openedAs.credential)
+    || (areaDraft !== null && JSON.stringify(areaDraft) !== openedAs.areas));
+  const openCredential = (value: NonNullable<typeof editing>) => { setEditing(value); setOpenedAs(o => ({ ...o, credential: JSON.stringify(value) })); };
+  const openAreas = (value: Area[]) => { setAreaDraft(value); setOpenedAs(o => ({ ...o, areas: JSON.stringify(value) })); };
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([request<Credentials>(`/drivers/${driverId}/credentials`, { signal: controller.signal }), request<Area[]>(`/drivers/${driverId}/areas`, { signal: controller.signal })])
@@ -29,7 +35,10 @@ export function CredentialsPanel({ driverId, identity, writable }: { driverId: s
       setData(await request<Credentials>(`/drivers/${driverId}/credentials/${editing.type}`, { method: 'PUT', headers: actionHeaders(identity),
         body: JSON.stringify({ status: editing.status, evidence_status: editing.evidence_status, expires_on: editing.expires_on || null, notes: editing.notes || null }) }));
       setEditing(null);
-    } catch (problem) { setError(errorMessage(problem)); }
+    } catch (problem) {
+      if (problem instanceof ApprovalRequested) setEditing(null); // sent for approval, not applied
+      setError(errorMessage(problem));
+    }
     finally { setBusy(false); }
   }
   async function saveAreas(event: FormEvent) {
@@ -55,7 +64,7 @@ export function CredentialsPanel({ driverId, identity, writable }: { driverId: s
         <tbody>{data.visible_types.map(type => { const item = byType.get(type); return <tr key={type}>
           <td>{LABELS[type]}</td><td>{item ? words(item.status) : 'Not recorded'}{item?.expired_by_date && <span className="chip chip-warn">Expired by date</span>}{item?.source === 'DEMO_SYNTHETIC' && <span className="chip">Demo</span>}</td>
           <td>{item ? words(item.evidence_status) : '—'}</td><td>{item?.expires_on ?? '—'}</td>
-          <td>{writable && <button type="button" onClick={() => setEditing({ type, status: item?.status ?? (type === 'WORK_AUTHORIZATION' ? 'UNKNOWN' : 'NOT_RECORDED'), evidence_status: item?.evidence_status ?? 'UNVERIFIED', expires_on: item?.expires_on ?? '', notes: item?.notes ?? '' })}>Edit</button>}</td>
+          <td>{writable && <button type="button" onClick={() => openCredential({ type, status: item?.status ?? (type === 'WORK_AUTHORIZATION' ? 'UNKNOWN' : 'NOT_RECORDED'), evidence_status: item?.evidence_status ?? 'UNVERIFIED', expires_on: item?.expires_on ?? '', notes: item?.notes ?? '' })}>Edit</button>}</td>
         </tr>; })}</tbody></table>}
       {editing && <form className="inline-form" onSubmit={saveCredential}><div className="form-grid">
         <label>{LABELS[editing.type]}<select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value })}>{(editing.type === 'WORK_AUTHORIZATION' ? WORK : DOCUMENT).map(s => <option key={s} value={s}>{words(s)}</option>)}</select></label>
@@ -68,7 +77,7 @@ export function CredentialsPanel({ driverId, identity, writable }: { driverId: s
       <h4>Operating areas</h4>
       {areas && areas.length === 0 && !areaDraft && <p className="field-help">No area rules.</p>}
       {areas && !areaDraft && <ul className="area-list">{areas.map(a => <li key={`${a.region_kind}${a.city}${a.state}`}><span className={`chip ${a.mode === 'AVOID' ? 'chip-warn' : ''}`}>{words(a.mode)}</span> {a.city ? `${a.city}, ${a.state}` : a.state}{a.reason === 'BORDER_AREA' && <small> · no border areas</small>}{a.notes && <small> · {a.notes}</small>}</li>)}</ul>}
-      {writable && !areaDraft && <button type="button" onClick={() => setAreaDraft(areas ?? [])}>Edit areas</button>}
+      {writable && !areaDraft && <button type="button" onClick={() => openAreas(areas ?? [])}>Edit areas</button>}
       {areaDraft && <form className="inline-form" onSubmit={saveAreas}>
         {areaDraft.map((area, index) => <div className="method-row" key={index}>
           <select aria-label="Rule" value={area.mode} onChange={event => setArea(index, { mode: event.target.value as 'AVOID' })}><option value="AVOID">Avoid</option><option value="PREFER">Prefer</option><option value="ALLOW">Allow</option></select>

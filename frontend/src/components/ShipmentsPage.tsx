@@ -12,6 +12,7 @@ import { StopConfirmations } from './StopConfirmations';
 import { ShipmentDocuments } from './ShipmentDocuments';
 import { ShipmentFitPanel } from './ShipmentFitPanel';
 import {
+import { useUnsavedChanges } from '../app/unsaved';
   blankCargo, blankShipment, blankStop, draftFrom, evidenceMissing, moveStop, removeStop, shipmentPayload,
   type AppointmentDraft, type ShipmentDetail, type ShipmentDraft,
 } from './shipmentModel';
@@ -97,13 +98,7 @@ function ShipmentEditor({ id, identity }: { id: string; identity: Identity }) {
   const dirty = JSON.stringify(draft) !== baseline;
   const dirtyRef = useRef(false);
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
-  useEffect(() => {
-    const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('This shipment has unsaved changes. Leave and discard them?')) event.preventDefault(); };
-    const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };
-    window.addEventListener('moduload:before-navigate', guard);
-    window.addEventListener('beforeunload', unload);
-    return () => { window.removeEventListener('moduload:before-navigate', guard); window.removeEventListener('beforeunload', unload); };
-  }, []);
+  useUnsavedChanges('this shipment', dirtyRef);
   const known = useRecords('locations', draft.stops.map(stop => stop.location_id));
   useRecords('parties', [draft.booking_party_id, ...draft.references.map(ref => ref.issuer_party_id)]);
   const knownLocations = draft.stops.map(stop => known.get(stop.location_id)).filter((item): item is RecordData => Boolean(item));

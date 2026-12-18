@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
 import { formatIn, useDisplayZone } from '../app/timeZone';
 import { SearchSelect, useRecords } from './SearchSelect';
+import { useUnsavedChanges } from '../app/unsaved';
 
 type PlanStop = { id: string; position: number; location_id: string; location_name: string; city: string | null; state: string | null; timezone: string | null; locked: boolean };
 type PlanAllocation = { id: string; shipment_id: string; shipment_ref: string | null; cargo_line_id: string; commodity: string | null; quantity_unit: string; unit_id: string | null; unit_label: string | null; source: string; pickup_stop: number; delivery_stop: number; quantity: string; weight_lb: string | null; spots: string | null };
@@ -50,11 +51,7 @@ export function TripPlanPanel({ tripId, identity, writable, onChanged }: { tripI
     request<Plan>(`/trips/${tripId}/plan`, { signal: controller.signal }).then(adopt).catch(problem => { if (!controller.signal.aborted) setError(errorMessage(problem)); });
     return () => controller.abort();
   }, [tripId]);
-  useEffect(() => {
-    const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('The load plan has unsaved changes. Leave and discard them?')) event.preventDefault(); };
-    window.addEventListener('moduload:before-navigate', guard);
-    return () => window.removeEventListener('moduload:before-navigate', guard);
-  }, []);
+  useUnsavedChanges('the load plan', dirtyRef);
 
   async function send(path: string, method: string, body: object) {
     setBusy(true); setError('');

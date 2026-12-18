@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { useUnsavedChanges } from '../app/unsaved';
 import { blankTrait, traitDraft, traitPayload, words, type FeatureDefinition, type Trait, type TraitDraft } from './directoryModel';
 
 type Scope = 'VEHICLE' | 'DRIVER' | 'PARTY' | 'LOCATION';
@@ -19,6 +20,7 @@ export function TraitsEditor({ scope, target, identity, writable, title, intro }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  useUnsavedChanges(title.toLowerCase(), dirty);
 
   useEffect(() => {
     const controller = new AbortController();

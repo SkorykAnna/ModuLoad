@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page } from '../api/client';
 import { assignableRoles, describeRoles, isAdmin, isOwner, roleHelp, roleLabels } from '../app/permissions';
+import { confirmDiscard, useUnsavedChanges } from '../app/unsaved';
 
 export type ManagedUser = {
   id: string; username: string; full_name?: string | null; email?: string | null; active: boolean; roles: string[]; all_facilities: boolean;
@@ -25,6 +26,8 @@ export function UsersPage({ identity }: { identity: Identity }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<ManagedUser | 'new' | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [openedAs, setOpenedAs] = useState('');
+  const markClean = useUnsavedChanges('the user form', editing !== null && JSON.stringify(draft) !== openedAs);
   const [busy, setBusy] = useState(false);
   const [secret, setSecret] = useState<{ username: string; password: string; chosen: boolean } | null>(null);
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
@@ -54,9 +57,11 @@ export function UsersPage({ identity }: { identity: Identity }) {
 
   const facilityName = (id: string) => facilities.find(item => item.id === id)?.name ?? 'Unknown facility';
   function open(target: ManagedUser | 'new') {
+    if (!confirmDiscard()) return;
     setSecret(null); setError(''); setEditing(target);
     setResetting(null);
-    setDraft(target === 'new' ? emptyDraft : { username: target.username, roles: target.roles, all_facilities: target.all_facilities, facility_ids: target.facility_ids, active: target.active, password: '', full_name: target.full_name ?? '', email: target.email ?? '' });
+    const opened = target === 'new' ? emptyDraft : { username: target.username, roles: target.roles, all_facilities: target.all_facilities, facility_ids: target.facility_ids, active: target.active, password: '', full_name: target.full_name ?? '', email: target.email ?? '' };
+    setDraft(opened); setOpenedAs(JSON.stringify(opened));
   }
   function toggle(list: string[], value: string, on: boolean) { return on ? [...list, value] : list.filter(item => item !== value); }
 
@@ -73,7 +78,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
         }
         await request<ManagedUser>(`/admin/users/${editing.id}`, { method: 'PATCH', headers: actionHeaders(identity), body: JSON.stringify(userPayload(draft, true)) });
       }
-      setEditing(null); setReload(value => value + 1);
+      setEditing(null); markClean(); setReload(value => value + 1);
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
   }

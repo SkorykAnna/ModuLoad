@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { useUnsavedChanges } from '../app/unsaved';
+import { actionHeaders, ApprovalRequested, errorMessage, request, type Identity } from '../api/client';
 import { words, type Contact, type ContactList, type ContactMethod } from './directoryModel';
 
 const PURPOSES = ['GENERAL', 'DISPATCH', 'AFTER_HOURS', 'SHIPPING', 'RECEIVING', 'APPOINTMENTS', 'SECURITY', 'ACCOUNTING', 'SELF'];
@@ -20,6 +21,8 @@ export function ContactsPanel({ owner, identity, writable, defaultPurpose = 'GEN
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  const [opened, setOpened] = useState('');
+  useUnsavedChanges('the contact form', draft !== null && JSON.stringify(draft) !== opened);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -30,12 +33,13 @@ export function ContactsPanel({ owner, identity, writable, defaultPurpose = 'GEN
 
   function edit(contact?: Contact) {
     setError('');
-    setDraft(contact ? {
+    const next: Draft = contact ? {
       contact_id: contact.contact_id, version: contact.version, display_name: contact.display_name, title: contact.title ?? '',
       preferred_channel: contact.preferred_channel ?? '', notes: contact.notes ?? '', purpose: contact.purpose,
       primary_for_purpose: contact.primary_for_purpose, is_designated_poc: contact.is_designated_poc,
       methods: (contact.methods ?? []).filter(m => m.active).map(m => ({ ...m })),
-    } : { display_name: '', title: '', preferred_channel: '', notes: '', purpose: defaultPurpose, primary_for_purpose: true, is_designated_poc: false, methods: [blankMethod()] });
+    } : { display_name: '', title: '', preferred_channel: '', notes: '', purpose: defaultPurpose, primary_for_purpose: true, is_designated_poc: false, methods: [blankMethod()] };
+    setDraft(next); setOpened(JSON.stringify(next));
   }
   const setMethod = (index: number, patch: Partial<ContactMethod>) => draft && setDraft({ ...draft, methods: draft.methods.map((m, i) => i === index ? { ...m, ...patch } : m) });
 
@@ -59,7 +63,10 @@ export function ContactsPanel({ owner, identity, writable, defaultPurpose = 'GEN
         result = await request<ContactList>('/contacts', { method: 'POST', headers: actionHeaders(identity, crypto.randomUUID()), body: JSON.stringify({ ...person, owner, link: { purpose: draft.purpose, primary_for_purpose: draft.primary_for_purpose, is_designated_poc: draft.is_designated_poc } }) });
       }
       setData(result); setDraft(null);
-    } catch (problem) { setError(errorMessage(problem)); }
+    } catch (problem) {
+      if (problem instanceof ApprovalRequested) setDraft(null); // sent for approval, not applied
+      setError(errorMessage(problem));
+    }
     finally { setBusy(false); }
   }
   async function archive(contact: Contact) {

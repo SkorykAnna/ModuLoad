@@ -10,6 +10,7 @@ import { RecordEditor } from './ReferencePage';
 import { ResourceStatePanel, StatusBadge } from './ResourceStatePanel';
 import { SitesMap, type MapSite } from './SitesMap';
 import { TraitsEditor } from './TraitsEditor';
+import { confirmDiscard } from '../app/unsaved';
 
 type Row = Record<string, unknown> & { id: string; name: string; active: boolean };
 type Page = { items: Row[]; total: number; offset: number; limit: number; as_of?: string; key?: string };
@@ -200,7 +201,7 @@ function DirectoryDetail({ view, tab, kind, id, identity, asOf, onClose, onSaved
   return <section className="panel detail-panel" aria-label="Record details">
     <div className="panel-heading"><div><p className="eyebrow">{directoryLabels[view]}</p><h2>{id === 'new' ? 'New record' : record?.name ?? 'Record'}</h2>
       {record?.origin === 'DEMO_SYNTHETIC' && <span className="chip">Synthetic demo record</span>}</div><button aria-label="Close record" onClick={onClose}>×</button></div>
-    {id !== 'new' && <div className="tabs" role="tablist">{sections.map(([key, label]) => <button key={key} role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'} onClick={() => setSection(key)}>{label}</button>)}</div>}
+    {id !== 'new' && <div className="tabs" role="tablist">{sections.map(([key, label]) => <button key={key} role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'} onClick={() => { if (key !== section && confirmDiscard()) setSection(key); }}>{label}</button>)}</div>}
     {(section === 'overview' || id === 'new') && <>
       {id === 'new' && (view === 'brokers' || view === 'carriers') && <p className="notice">Create the company, then pick its roles (Broker / Carrier) in the form; one company can have both.</p>}
       {id === 'new' && (view === 'facilities' || view === 'warehouses') && <p className="notice">Choose “Facility location” and enter the full street address; then open the site's Roles tab.</p>}

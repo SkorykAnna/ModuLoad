@@ -4,8 +4,10 @@ import { navigate, type Route } from '../app/navigation';
 import { canWrite } from '../app/permissions';
 import { addDays, formatIn, fromZonedInput, nowIn, toZonedInput, useDisplayZone, zoneLabel } from '../app/timeZone';
 import { SearchSelect, useRecords } from './SearchSelect';
+import { useUnsavedChanges } from '../app/unsaved';
 
-type Leg = { id: string; shipment_id: string; cargo_line_id: string; origin_id: string; destination_id: string; expected_quantity: string; picked_quantity: string; pending_quantity: string };
+type Leg = { id: string; shipment_id: string; cargo_line_id: string; origin_id: string; destination_id: string; expected_quantity: string; unit_id?: string | null; picked_quantity: string; pending_quantity: string };
+type StockUnit = { id: string; label: string; cargo_line_id: string; available: string; quantity_unit: string };
 type Task = { id: string; title: string; task_type: string; state: string; planned_start: string; planned_end: string; timezone: string | null; driver_id: string | null; vehicle_id: string | null; notes: string | null; version: number; legs: Leg[]; events: { id: string; kind: string; occurred_at: string; quantity: string | null; notes: string | null }[] };
 type Cargo = { id: string; commodity: string | null; quantity: string | null; quantity_unit: string; pickup_stop_id: string; delivery_stop_id: string };
 type Shipment = { id: string; cargo_lines: Cargo[]; stops: { id: string; location_id: string | null }[] };
@@ -31,6 +33,9 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
   const [expected, setExpected] = useState('');
+  // Freight leaving one of our warehouses comes from a handling unit (ADR 0025).
+  const [units, setUnits] = useState<StockUnit[]>([]);
+  const [unit, setUnit] = useState('');
   const [legs, setLegs] = useState<Omit<Leg, 'id' | 'picked_quantity' | 'pending_quantity'>[]>([]);
   const [kind, setKind] = useState('ARRIVAL');
   const [legId, setLegId] = useState('');
@@ -38,6 +43,9 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
   const [occurred, setOccurred] = useState('');
   const [notes, setNotes] = useState('');
   const command = useRef({ payload: '', key: crypto.randomUUID() });
+  const creating = route.id === 'new' && (title !== '' || legs.length > 0 || driver !== '' || vehicle !== '');
+  const recording = Boolean(route.id && route.id !== 'new' && (quantity || notes || occurred));
+  const markClean = useUnsavedChanges('the local task', creating || recording);
   const writer = canWrite(identity, 'shipments');
   const names = useRecords('drivers', tasks.map(t => t.driver_id ?? ''));
   useRecords('vehicles', tasks.map(t => t.vehicle_id ?? ''));
@@ -65,6 +73,14 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
     if (route.id && route.id !== 'new') request<Task>(`/local-tasks/${route.id}`, { signal: controller.signal }).then(setTask).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
     return () => controller.abort();
   }, [route.id, revision]);
+  useEffect(() => {
+    if (!shipment || !cargo || !origin) return;
+    const controller = new AbortController();
+    request<{ items: StockUnit[] }>(`/warehouse/inventory?facility_id=${origin}&shipment_id=${shipment.id}`, { signal: controller.signal })
+      .then(data => setUnits(data.items.filter(item => item.cargo_line_id === cargo && Number(item.available) > 0)))
+      .catch(() => { if (!controller.signal.aborted) setUnits([]); }); // not a warehouse: freight comes from the shipper
+    return () => controller.abort();
+  }, [shipment, cargo, origin]);
   async function send(path: string, data: object) {
     setBusy(true); setError('');
     const body = JSON.stringify(data);
@@ -72,6 +88,9 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
     if (command.current.payload !== fingerprint) command.current = { payload: fingerprint, key: crypto.randomUUID() };
     try {
       const saved = await request<Task>(path, { method: 'POST', headers: actionHeaders(identity, command.current.key), body });
+      if (path === '/local-tasks') { setTitle(''); setLegs([]); setDriver(''); setVehicle(''); }
+      setQuantity(''); setNotes(''); setOccurred('');
+      markClean();
       setTask(saved); setRevision(v => v + 1); navigate('local-schedule', { ...route.params, id: saved.id });
       return saved;
     } catch (e) { setError(errorMessage(e)); return null; }
@@ -104,7 +123,7 @@ export function LocalSchedule({ identity, route }: { identity: Identity; route: 
       <label>Planned start ({zoneLabel(planZone)})<input type="datetime-local" value={start} onChange={e => setStart(e.target.value)} /></label><label>Planned end ({zoneLabel(planZone)})<input type="datetime-local" value={end} onChange={e => setEnd(e.target.value)} /></label>
       <SearchSelect kind="drivers" value={driver} onChange={setDriver} label="Task driver" emptyLabel="Unassigned" /><SearchSelect kind="vehicles" value={vehicle} onChange={setVehicle} label="Task vehicle" emptyLabel="Unassigned" />
       {!['MAINTENANCE', 'TRAILER_MOVE'].includes(type) && <><h3>Cargo legs</h3><form onSubmit={search}><label>Find shipment<input value={query} onChange={e => setQuery(e.target.value)} /></label><button>Search shipments</button></form><div>{matches.map(m => <button key={m.id} onClick={() => void pickShipment(m.id)}>{m.internal_ref}</button>)}</div>
-        {shipment && <><label>Cargo line<select value={cargo} onChange={e => pickCargo(e.target.value)}><option value="">Choose cargo</option>{shipment.cargo_lines.map(c => <option key={c.id} value={c.id}>{c.commodity ?? 'Cargo'} · {c.quantity ?? 'Unknown'} {c.quantity_unit}</option>)}</select></label><SearchSelect kind="locations" value={origin} onChange={setOrigin} label="Leg origin" emptyLabel="Choose origin" /><SearchSelect kind="locations" value={destination} onChange={setDestination} label="Leg destination" emptyLabel="Choose destination" /><label>Expected quantity<input type="number" min="0.01" step="0.01" value={expected} onChange={e => setExpected(e.target.value)} /></label><button disabled={!cargo || !origin || !destination || !expected || legs.some(l => l.cargo_line_id === cargo)} onClick={() => setLegs([...legs, { shipment_id: shipment.id, cargo_line_id: cargo, origin_id: origin, destination_id: destination, expected_quantity: expected }])}>Add cargo leg</button></>}
+        {shipment && <><label>Cargo line<select value={cargo} onChange={e => pickCargo(e.target.value)}><option value="">Choose cargo</option>{shipment.cargo_lines.map(c => <option key={c.id} value={c.id}>{c.commodity ?? 'Cargo'} · {c.quantity ?? 'Unknown'} {c.quantity_unit}</option>)}</select></label><SearchSelect kind="locations" value={origin} onChange={setOrigin} label="Leg origin" emptyLabel="Choose origin" /><SearchSelect kind="locations" value={destination} onChange={setDestination} label="Leg destination" emptyLabel="Choose destination" /><label>Expected quantity<input type="number" min="0.01" step="0.01" value={expected} onChange={e => setExpected(e.target.value)} /></label>{units.length > 0 && <label>From handling unit<select value={unit} onChange={e => setUnit(e.target.value)}><option value="">Choose unit</option>{units.map(u => <option key={u.id} value={u.id}>{u.label} · {u.available} {u.quantity_unit} available</option>)}</select><span className="field-help">Freight leaving a warehouse is taken from one of its units.</span></label>}<button disabled={!cargo || !origin || !destination || !expected || legs.some(l => l.cargo_line_id === cargo)} onClick={() => { setLegs([...legs, { shipment_id: shipment.id, cargo_line_id: cargo, origin_id: origin, destination_id: destination, expected_quantity: expected, unit_id: unit || null }]); setUnit(''); }}}>Add cargo leg</button></>}
         <ul>{legs.map((l, index) => <li key={l.cargo_line_id}>Leg {index + 1}: {l.expected_quantity} units <button onClick={() => setLegs(legs.filter(x => x !== l))}>Remove leg {index + 1}</button></li>)}</ul></>}
       <button className="primary" disabled={busy || !title || !start || !end} onClick={() => void send('/local-tasks', { title, task_type: type, planned_start: fromZonedInput(start, planZone), planned_end: fromZonedInput(end, planZone), driver_id: driver || null, vehicle_id: vehicle || null, legs })}>Save local task</button></section>}
     {route.id && route.id !== 'new' && task && <section className="panel"><h2>{task.title}</h2><p>{task.state} · Revision {task.version}</p>{task.notes && <p>{task.notes}</p>}

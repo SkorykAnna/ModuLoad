@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { actionHeaders, errorMessage, request, type Identity } from '../api/client';
+import { actionHeaders, ApprovalRequested, errorMessage, request, type Identity } from '../api/client';
+import { useUnsavedChanges } from '../app/unsaved';
 import { isAdmin } from '../app/permissions';
 import { words, type PartyProfile, type SiteProfile } from './directoryModel';
 
@@ -18,6 +19,8 @@ export function SiteProfilePanel({ locationId, identity, writable, onSaved }: { 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [edited, setEdited] = useState(false);
+  useUnsavedChanges('the site profile', edited);
   useEffect(() => {
     const controller = new AbortController();
     request<SiteProfile>(`/locations/${locationId}/site-profile`, { signal: controller.signal })
@@ -26,7 +29,7 @@ export function SiteProfilePanel({ locationId, identity, writable, onSaved }: { 
     return () => controller.abort();
   }, [locationId]);
   if (!form) return <section className="panel detail-section">{error ? <p role="alert" className="error-banner">{error}</p> : <p className="pad" role="status">Loading site profile…</p>}</section>;
-  const set = (patch: Partial<SiteProfile>) => { setForm({ ...form, ...patch }); setNotice(''); };
+  const set = (patch: Partial<SiteProfile>) => { setForm({ ...form, ...patch }); setNotice(''); setEdited(true); };
   const caps = form.capabilities ?? [];
   const storage = caps.includes('WAREHOUSE') || caps.includes('CROSS_DOCK');
   async function save(event: FormEvent) {
@@ -45,8 +48,12 @@ export function SiteProfilePanel({ locationId, identity, writable, onSaved }: { 
     };
     try {
       const saved = await request<SiteProfile>(`/locations/${locationId}/site-profile`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify(body) });
-      setProfile(saved); setForm(saved); setNotice('Saved.'); onSaved?.();
-    } catch (problem) { setError(errorMessage(problem)); }
+      setProfile(saved); setForm(saved); setNotice('Saved.'); setEdited(false); onSaved?.();
+    } catch (problem) {
+      // A change sent for approval is not applied: the form shows the saved values again.
+      if (problem instanceof ApprovalRequested && profile) { setForm(profile); setEdited(false); }
+      setError(errorMessage(problem));
+    }
     finally { setBusy(false); }
   }
   const minutes = (value: string) => value === '' ? null : Number(value);
@@ -96,6 +103,8 @@ export function PartyProfilePanel({ partyId, identity, writable, carrier }: { pa
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [edited, setEdited] = useState(false);
+  useUnsavedChanges('the company profile', edited);
   const admin = isAdmin(identity);
   useEffect(() => {
     const controller = new AbortController();
@@ -104,7 +113,7 @@ export function PartyProfilePanel({ partyId, identity, writable, carrier }: { pa
     return () => controller.abort();
   }, [partyId]);
   if (!form) return <section className="panel detail-section">{error ? <p role="alert" className="error-banner">{error}</p> : <p className="pad" role="status">Loading profile…</p>}</section>;
-  const set = (patch: Partial<PartyProfile>) => { setForm({ ...form, ...patch }); setNotice(''); };
+  const set = (patch: Partial<PartyProfile>) => { setForm({ ...form, ...patch }); setNotice(''); setEdited(true); };
   const channels = form.allowed_channels ?? [];
   async function save(event: FormEvent) {
     event.preventDefault(); if (!form) return;
@@ -116,8 +125,12 @@ export function PartyProfilePanel({ partyId, identity, writable, carrier }: { pa
         service_areas: form.service_areas || null, service_notes: form.service_notes || null, account_reference: form.account_reference || null,
         ...(profile?.version ? { version: profile.version } : {}),
       }) });
-      setProfile(saved); setForm(saved); setNotice('Saved.');
-    } catch (problem) { setError(errorMessage(problem)); }
+      setProfile(saved); setForm(saved); setNotice('Saved.'); setEdited(false);
+    } catch (problem) {
+      // A change sent for approval is not applied: the form shows the saved values again.
+      if (problem instanceof ApprovalRequested && profile) { setForm(profile); setEdited(false); }
+      setError(errorMessage(problem));
+    }
     finally { setBusy(false); }
   }
   return <section className="panel detail-section" aria-label="Working profile">

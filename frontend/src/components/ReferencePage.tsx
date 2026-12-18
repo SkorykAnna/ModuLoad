@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, ApprovalRequested, errorMessage, type Identity, type Kind, type Page, type RecordData, request, type ResourceOption } from '../api/client';
+import { useUnsavedChanges } from '../app/unsaved';
 import { labels, navigate, type Route } from '../app/navigation';
 import { canWrite, changesNeedApproval } from '../app/permissions';
 
@@ -126,11 +127,7 @@ export function RecordEditor({ kind, id, identity, onSaved, onClose, embedded = 
   const formRef = useRef<HTMLFormElement>(null);
   const carriers = useOptions('carriers', hasOwnership(kind), original?.carrier_party_id ?? '');
   const profiles = useOptions('equipment-profiles', kind === 'vehicles', original?.profile_id ?? '');
-  useEffect(() => {
-    const guard = (event: Event) => { if (dirtyRef.current && !window.confirm('Discard unsaved changes?')) event.preventDefault(); };
-    window.addEventListener('moduload:before-navigate', guard);
-    return () => window.removeEventListener('moduload:before-navigate', guard);
-  }, []);
+  useUnsavedChanges('this record', dirtyRef);
   useEffect(() => {
     if (id === 'new') return;
     const controller = new AbortController();
@@ -142,11 +139,6 @@ export function RecordEditor({ kind, id, identity, onSaved, onClose, embedded = 
   useEffect(() => {
     if (!loading) formRef.current?.querySelector<HTMLInputElement>('input')?.focus();
   }, [loading]);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
   function change<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm(previous => ({ ...previous, [field]: value })); setDirty(true); dirtyRef.current = true; key.current = crypto.randomUUID();
   }
