@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { sid } from './operations.spec';
+import { sid } from './menu';
 
 /* Unsaved-changes guard (ADR 0025) on the synthetic scenario pack. */
 const local = path.resolve(import.meta.dirname, '../../.local');

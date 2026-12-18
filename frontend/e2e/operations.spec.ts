@@ -1,8 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { openPage } from './menu';
+import { openPage, sid } from './menu';
 
 /*
  * Golden path of plan R6 on the synthetic scenario pack (resource-demo-v1 must be applied):
@@ -12,16 +11,6 @@ import { openPage } from './menu';
 const local = path.resolve(import.meta.dirname, '../../.local');
 const shots = path.join(local, 'screenshots');
 const credentials: Record<string, string> = JSON.parse(readFileSync(path.join(local, 'demo-accounts.json'), 'utf-8'));
-
-/** The seed's deterministic IDs: uuid5(NAMESPACE_URL, "moduload:resource-demo-v1:<code>"). */
-export function sid(code: string): string {
-  const namespace = Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex');
-  const hash = createHash('sha1').update(namespace).update(`moduload:resource-demo-v1:${code}`).digest();
-  hash[6] = (hash[6] & 0x0f) | 0x50;
-  hash[8] = (hash[8] & 0x3f) | 0x80;
-  const hex = hash.subarray(0, 16).toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 async function signIn(page: Page, username: string) {
   try {
