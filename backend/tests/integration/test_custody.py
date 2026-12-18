@@ -38,7 +38,8 @@ def counts(sessions, cargo_id):
     return units, movements, audits
 
 
-def leg_task(client, headers, shipment, cargo, origin, destination, quantity, unit_id=None):
+def leg_task(client, headers, shipment, cargo, origin, destination, quantity, unit_id=None,
+             crew=False):  # fmt: skip
     start = datetime.now(UTC) - timedelta(hours=3)
     leg = {"shipment_id": shipment["id"], "cargo_line_id": cargo["id"], "origin_id": origin,
            "destination_id": destination, "expected_quantity": quantity}  # fmt: skip
@@ -47,7 +48,8 @@ def leg_task(client, headers, shipment, cargo, origin, destination, quantity, un
     return post(client, "/api/v1/local-tasks", headers, {
         "title": f"Leg {uuid4().hex[:6]}", "task_type": "TRANSFER" if unit_id else "PICKUP",
         "planned_start": start.isoformat(), "planned_end": (start + timedelta(hours=2)).isoformat(),
-        "driver_id": str(sid("D02")), "vehicle_id": str(sid("V02")), "legs": [leg],
+        **({"driver_id": str(sid("D02")), "vehicle_id": str(sid("V02"))} if crew else {}),
+        "legs": [leg],
     })  # fmt: skip
 
 
@@ -121,7 +123,7 @@ def test_transfer_between_warehouses_moves_stock_instead_of_copying_it(workspace
     w01, w02 = str(sid("W01")), str(sid("W02"))
     without_unit = leg_task(client, headers, shipment, cargo, w01, w02, "6")
     assert without_unit.status_code == 422 and without_unit.json()["code"] == "UNIT_REQUIRED"
-    transfer = leg_task(client, headers, shipment, cargo, w01, w02, "6", unit["id"])
+    transfer = leg_task(client, headers, shipment, cargo, w01, w02, "6", unit["id"], crew=True)
     assert transfer.status_code == 201, transfer.text
     hu = client.get(f"/api/v1/warehouse/units/{unit['id']}").json()
     assert (hu["on_hand"], hu["reserved"], hu["available"]) == ("6.00", "6.00", "0.00")

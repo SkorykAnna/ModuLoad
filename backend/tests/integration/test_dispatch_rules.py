@@ -135,15 +135,14 @@ def test_legacy_trip_cannot_bypass_freight_rules(workspace):
     headers = seeded(client, sessions)
     created = post(client, "/api/v1/trips", headers, {
         "driver_id": str(sid("D08")), "vehicle_id": str(sid("V08")),
-        "shipments": [{"shipment_id": str(sid("S07"))}, {"shipment_id": str(sid("S11"))}],
+        "shipments": [{"shipment_id": str(sid("S01"))}, {"shipment_id": str(sid("S07"))}],
     })  # fmt: skip
     assert created.status_code == 201, created.text
     t = created.json()
     refused = patch(client, headers, t["id"], t["version"], "DISPATCHED")
     assert refused.status_code == 409 and refused.json()["code"] == "DISPATCH_BLOCKED"
     assert "consolidation permission is unknown" in refused.json()["message"]
-    for code in ("S07", "S11"):
-        edit(client, headers, code, consolidation_permission=True)
+    edit(client, headers, "S07", consolidation_permission=True)
     current = client.get(f"/api/v1/trips/{t['id']}").json()
     dispatched = patch(client, headers, t["id"], current["version"], "DISPATCHED")
     assert dispatched.status_code == 200, dispatched.text

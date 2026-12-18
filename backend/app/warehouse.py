@@ -678,9 +678,10 @@ def trip_delivery_waiting(
 
 
 def replayed_unit(session: Session, principal: Principal, stored: Any) -> dict[str, Any]:
-    """A repeated command shows the unit as the caller may see it now, not a stored copy."""
-    unit_id = UUID(str(dict(stored)["id"]))
-    return unit_detail(session, unit_for(session, principal, unit_id))
+    """A repeated command returns its stored result only if the caller may still see the unit."""
+    result = dict(stored)
+    unit_for(session, principal, UUID(str(result["id"])))  # 404 once scope or role is gone
+    return result
 
 
 @router.post("/units/{unit_id}/movements", status_code=201)
