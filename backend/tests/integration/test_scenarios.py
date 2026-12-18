@@ -48,7 +48,18 @@ def test_rt33_seed_is_repeatable_preserves_edits_and_reports_divergence(workspac
     )
     assert renamed.status_code == 200, renamed.text
 
+    with session_factory() as session:  # a database seeded before the agreements were added
+        session.execute(text("update shipments set consolidation_permission = null where id = :i"), {"i": sid("S04")})
+        session.execute(text("update shipments set consolidation_permission = false where id = :i"), {"i": sid("S09")})
+        session.commit()
+
     again, _ = seed(session_factory)  # second run: nothing duplicated, nothing overwritten
+    assert again["shipments"]["filled"] == 1  # only the unknown value is filled
+    with session_factory() as session:
+        permissions = dict(session.execute(text(
+            "select id, consolidation_permission from shipments where id in (:a, :b)"
+        ), {"a": sid("S04"), "b": sid("S09")}).all())
+    assert permissions == {sid("S04"): True, sid("S09"): False}
     assert all(bucket["created"] == 0 for table, bucket in again.items() if table != "parties"), (
         again
     )

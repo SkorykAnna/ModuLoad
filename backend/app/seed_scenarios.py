@@ -98,6 +98,9 @@ VERIFY_TABLES = {"parties", "locations", "vehicles", "drivers", "shipments"}
 class Plan:
     statements: list[tuple[str, str, str]] = field(default_factory=list)  # (table, code, sql)
     fingerprints: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Values added to the pack after a database was seeded. Each fills a field that is still
+    # unknown (NULL) on a synthetic record; anything a user recorded stays as it is.
+    fills: list[tuple[str, str, str]] = field(default_factory=list)
 
     def add(self, table: str, label: str, /, conflict: str = "(id)", **columns: Any) -> None:
         names = ", ".join(columns)
@@ -509,6 +512,12 @@ def build(base_date: date) -> tuple[Plan, datetime]:
             shid,
             {"status": item.get("status", "BOOKED"), "service_type": item["service"]},
         )
+        if item.get("consolidation") is not None:
+            plan.fills.append(("shipments", code,
+                f"UPDATE shipments SET consolidation_permission = {literal(item['consolidation'])}, "
+                f"version = version + 1, updated_at = now() WHERE id = {literal(shid)} "
+                f"AND organization_id = {literal(ORGANIZATION)} AND origin = 'DEMO_SYNTHETIC' "
+                "AND consolidation_permission IS NULL"))  # fmt: skip
         plan.add("shipment_references", code, id=sid(f"{code}:ref"), shipment_id=shid, ref_type="BROKER_LOAD",
                  raw_value=f"{code}-DEMO-{base_date:%m%d}", normalized_value=f"{code}DEMO{base_date:%m%d}",
                  issuer_party_id=sid(item["broker"]), **meta)  # fmt: skip
@@ -568,6 +577,10 @@ def run(session: Session, plan: Plan, base_date: date, as_of: datetime) -> dict[
         result = session.execute(text(sql))
         bucket = counts.setdefault(table, {"created": 0, "existing": 0})
         bucket["created" if result.rowcount else "existing"] += 1  # type: ignore[attr-defined]
+    for table, _code, sql in plan.fills:
+        result = session.execute(text(sql))
+        bucket = counts.setdefault(table, {"created": 0, "existing": 0})
+        bucket["filled"] = bucket.get("filled", 0) + result.rowcount  # type: ignore[attr-defined]
     session.execute(text(manifest_sql(plan, base_date, as_of)))
     return counts
 
@@ -624,6 +637,7 @@ def main(argv: list[str] | None = None) -> None:
     plan, as_of = build(args.base_date)
     if args.emit_sql:
         body = ["BEGIN;", *[sql + ";" for _t, _c, sql in plan.statements],
+                *[sql + ";" for _t, _c, sql in plan.fills],
                 manifest_sql(plan, args.base_date, as_of) + ";", "COMMIT;"]  # fmt: skip
         with open(args.emit_sql, "w", encoding="utf-8") as handle:
             handle.write("\n".join(body) + "\n")
