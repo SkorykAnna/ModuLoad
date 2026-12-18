@@ -43,7 +43,8 @@ def driver(client):
 
 def form(record, **changes):
     """The whole record as the edit form sends it, with some fields changed."""
-    return {**{k: record[k] for k in DriverInput.model_fields if k in record}, **changes}
+    fields = {k: record[k] for k in DriverInput.model_fields if k in record}
+    return {**fields, "version": record["version"], **changes}
 
 
 def test_dispatcher_asks_admin_approves_or_rejects(workspace):

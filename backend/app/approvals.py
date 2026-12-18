@@ -201,7 +201,12 @@ def list_requests(
     ).all()
     people = {i.requested_by for i in items} | {i.decided_by for i in items if i.decided_by}
     names = (
-        dict(session.execute(select(User.id, User.username).where(User.id.in_(people))).tuples())
+        {
+            user_id: username
+            for user_id, username in session.execute(
+                select(User.id, User.username).where(User.id.in_(people))
+            )
+        }
         if people
         else {}
     )
