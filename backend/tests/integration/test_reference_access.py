@@ -9,13 +9,21 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import Organization
-from app.db.reference_models import AuditEvent, AuthSession, EquipmentProfile, Party, User
+from app.db.reference_models import (
+    AuditEvent,
+    AuthSession,
+    EquipmentProfile,
+    Party,
+    User,
+    Vehicle,
+)
 from app.db.session import database
+from app.db.shipment_models import CargoLine, Shipment
 from app.main import create_app
 from app.seed_demo_clean import demo_id, seed
 
@@ -919,7 +927,7 @@ def test_each_user_keeps_their_own_theme(workspace):
 
 
 def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspace):
-    client, _ = workspace
+    client, sessions = workspace
     headers = csrf_headers(client, "demo.dispatcher")
     booked = str(demo_id("shipment:multi-pickup"))
     draft = str(demo_id("shipment:consolidation"))
@@ -959,6 +967,30 @@ def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspac
     assigned = client.patch(
         f"/api/v1/trips/{trip_id}", headers=headers, json={"version": version, "driver_id": company}
     ).json()
+    # A trip without a load plan cannot bypass the freight rules (ADR 0025): unknown permissions,
+    # payload and weights block dispatch.
+    blocked = client.patch(
+        f"/api/v1/trips/{trip_id}",
+        headers=headers,
+        json={"version": assigned["version"], "status": "DISPATCHED"},
+    )
+    assert blocked.status_code == 409 and blocked.json()["code"] == "DISPATCH_BLOCKED"
+    for reason in ("consolidation permission is unknown", "Payload", "weight unknown"):
+        assert reason in blocked.json()["message"]
+    with sessions() as session:  # the dispatcher records the missing facts
+        for shipment_id in (booked, draft):
+            session.execute(
+                update(Shipment)
+                .where(Shipment.id == shipment_id)
+                .values(consolidation_permission=True)
+            )
+            session.execute(
+                update(CargoLine)
+                .where(CargoLine.shipment_id == shipment_id, CargoLine.weight_lb.is_(None))
+                .values(weight_lb=500)
+            )
+        session.execute(update(Vehicle).where(Vehicle.id == truck).values(payload_lb=20000))
+        session.commit()
     dispatch = client.patch(
         f"/api/v1/trips/{trip_id}",
         headers=headers,
