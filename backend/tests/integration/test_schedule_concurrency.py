@@ -6,6 +6,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from test_admin_concurrency import concurrent_app  # noqa: F401
+from test_documents import papers_at
 from test_local_dispatch import post
 from test_reference_access import login
 
@@ -59,6 +60,7 @@ def test_two_concurrent_reservations_never_exceed_stock(concurrent_app):  # noqa
     first = TestClient(application, base_url="http://127.0.0.1")
     second = TestClient(application, base_url="http://127.0.0.1")
     headers = login(first)
+    papers_at(first, headers, "S09", "F03")
     shipment = first.get(f"/api/v1/shipments/{sid('S09')}").json()
     cargo = shipment["cargo_lines"][0]
     start = datetime.now(UTC) - timedelta(hours=3)

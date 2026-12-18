@@ -25,6 +25,7 @@ from app.db.operation_models import LocalTask, TaskEvent, TransportLeg
 from app.db.reference_models import Driver, Location, Vehicle
 from app.db.session import Database
 from app.db.shipment_models import CargoLine, Shipment
+from app.documents import pickup_stops_at, require_pickup_papers
 from app.errors import ApiError
 from app.scheduling import check_resources, lock_schedule
 from app.timezones import site_zone
@@ -436,6 +437,11 @@ def record_event(
                 "This leg leaves a warehouse without a handling unit. Cancel it and plan it "
                 "again from the unit, so stock is not counted twice.",
             )
+        else:
+            # A pickup at the shipper is a pickup of the shipment's stop: the same BOL and
+            # cargo photo rule applies as for a stop confirmation or a trip (ADR 0025).
+            for shipper_stop in pickup_stops_at(session, leg.shipment_id, leg.origin_id):
+                require_pickup_papers(session, shipper_stop)
     elif payload.quantity is not None:
         raise ApiError(422, "QUANTITY_UNEXPECTED", "Only pickup events record picked quantity.")
     if payload.kind == "COMPLETE" and any(

@@ -4,6 +4,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+from test_documents import papers_at
 from test_reference_access import login, workspace  # noqa: F401
 
 from app.seed_scenarios import build, run, sid
@@ -98,6 +99,12 @@ def test_partial_pickup_remains_pending_no_actuals_from_plan(workspace):
     path = f"/api/v1/local-tasks/{task['id']}"
     assert task["legs"][0]["picked_quantity"] == "0"
     post(client, path + "/actions", headers, {"action": "DISPATCH", "version": 1})
+    # A local pickup at the shipper needs the stop's BOL and cargo photo, like any pickup.
+    early = {"version": 2, "kind": "PICKUP", "occurred_at": datetime.now(UTC).isoformat(),
+             "leg_id": task["legs"][0]["id"], "quantity": "0.5"}  # fmt: skip
+    refused = post(client, path + "/events", headers, early)
+    assert refused.status_code == 409 and refused.json()["code"] == "DOCUMENTS_REQUIRED"
+    papers_at(client, headers, "S01", "F02")
     actual = {
         "version": 2,
         "kind": "PICKUP",

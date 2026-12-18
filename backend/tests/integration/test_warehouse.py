@@ -4,6 +4,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+from test_documents import papers_at
 from test_local_dispatch import post
 from test_reference_access import login, workspace  # noqa: F401
 
@@ -21,6 +22,7 @@ def picked_leg(client, sessions, picked="6"):
         run(session, plan, date(2030, 1, 7), as_of)
         session.commit()
     headers = login(client)
+    papers_at(client, headers, "S09", "F03")  # a pickup at the shipper needs its BOL and photo
     shipment = client.get(f"/api/v1/shipments/{sid('S09')}").json()
     cargo = shipment["cargo_lines"][0]
     origin = {s["id"]: s["location_id"] for s in shipment["stops"]}[cargo["pickup_stop_id"]]

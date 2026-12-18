@@ -29,7 +29,7 @@ from app.db.shipment_models import (
     ShipmentStop,
     StopConfirmation,
 )
-from app.documents import missing_for_pickup
+from app.documents import require_pickup_papers
 from app.errors import ApiError
 from app.permissions import can_write
 from app.scheduling import lock_schedule
@@ -1158,9 +1158,7 @@ def confirm_stop(
             f"A {shipment.status.lower()} shipment cannot take this confirmation.",
         )
     if payload.event == "PICKED_UP":
-        missing = missing_for_pickup(session, stop.id)
-        if missing:
-            raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
+        require_pickup_papers(session, stop.id)
     site = session.get(Location, stop.location_id) if stop.location_id else None
     timezone = (
         site_zone(site)

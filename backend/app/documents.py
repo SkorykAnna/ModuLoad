@@ -7,8 +7,12 @@
   stop of that kind the stop is taken by itself.
 - Opening a file needs a role that may change shipments: documents carry names, addresses and
   signatures, which read-only users do not see.
-- Removing keeps the row, who removed it and why. A BOL or photo behind a confirmed pickup and a
-  POD of a closed shipment cannot be removed.
+- Removing keeps the row, who removed it and why. A BOL or photo behind a recorded pickup and a
+  POD of a closed shipment cannot be removed while it is the only one of its kind.
+- A pickup is recorded by any of three paths (ADR 0025): a stop confirmation, a trip pickup at
+  the shipper, or a local leg pickup at the shipper. Each path takes the stop row lock before it
+  checks the papers, and removal takes the same lock (and the shipment lock for a POD), so a
+  pickup and a removal can never both succeed against each other.
 """
 
 import hashlib
@@ -129,6 +133,68 @@ def missing_for_pickup(session: Session, stop_id: UUID) -> str | None:
     if missing:
         return f"Upload the {' and the '.join(missing)} for this pickup first."
     return None
+
+
+def require_pickup_papers(session: Session, stop_id: UUID) -> None:
+    """Lock the pickup stop, then insist on its BOL and cargo photo (every pickup path)."""
+    session.execute(select(ShipmentStop.id).where(ShipmentStop.id == stop_id).with_for_update())
+    missing = missing_for_pickup(session, stop_id)
+    if missing:
+        raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
+
+
+def pickup_stops_at(session: Session, shipment_id: UUID, location_id: UUID) -> list[UUID]:
+    return list(
+        session.scalars(
+            select(ShipmentStop.id)
+            .where(
+                ShipmentStop.shipment_id == shipment_id,
+                ShipmentStop.stop_type == "PICKUP",
+                ShipmentStop.location_id == location_id,
+            )
+            .order_by(ShipmentStop.id)
+        )
+    )
+
+
+def pickup_recorded(session: Session, stop: ShipmentStop) -> bool:
+    """Has freight been picked up at this stop by any path?"""
+    from app.db.execution_models import TripFreightEvent
+    from app.db.operation_models import TaskEvent, TransportLeg
+    from app.db.plan_models import TripAllocation
+
+    if session.scalar(
+        select(StopConfirmation.id).where(
+            StopConfirmation.stop_id == stop.id,
+            StopConfirmation.event == "PICKED_UP",
+            StopConfirmation.active,
+        )
+    ):
+        return True
+    if stop.location_id is None:
+        return False
+    on_trip = session.scalar(
+        select(TripFreightEvent.id)
+        .join(TripAllocation, TripAllocation.id == TripFreightEvent.allocation_id)
+        .where(
+            TripAllocation.shipment_id == stop.shipment_id,
+            TripFreightEvent.kind == "PICKUP",
+            TripFreightEvent.location_id == stop.location_id,
+        )
+        .limit(1)
+    )
+    local = session.scalar(
+        select(TaskEvent.id)
+        .join(TransportLeg, TransportLeg.id == TaskEvent.leg_id)
+        .where(
+            TransportLeg.shipment_id == stop.shipment_id,
+            TransportLeg.origin_id == stop.location_id,
+            TransportLeg.unit_id.is_(None),
+            TaskEvent.kind == "PICKUP",
+        )
+        .limit(1)
+    )
+    return bool(on_trip or local)
 
 
 def audit(session: Session, principal: Principal, shipment: Shipment, action: str) -> None:
@@ -270,7 +336,10 @@ def remove_document(
     session: Database,
 ) -> dict[str, Any]:
     need_writer(principal)
-    shipment = shipment_of(session, principal, shipment_id)
+    shipment_of(session, principal, shipment_id)
+    # The shipment row serializes with closing (POD); the stop row with pickups (BOL, photo).
+    shipment = session.scalar(select(Shipment).where(Shipment.id == shipment_id).with_for_update())
+    assert shipment is not None
     document = session.scalar(
         select(ShipmentDocument)
         .where(ShipmentDocument.id == document_id, ShipmentDocument.shipment_id == shipment_id)
@@ -283,13 +352,10 @@ def remove_document(
     if document.kind == "POD" and shipment.status == "CLOSED":
         raise ApiError(409, "DOCUMENT_IN_USE", "The POD of a closed shipment stays on file.")
     if document.kind in ("BOL", "CARGO_PHOTO") and document.stop_id:
-        confirmed = session.scalar(
-            select(StopConfirmation.id).where(
-                StopConfirmation.stop_id == document.stop_id,
-                StopConfirmation.event == "PICKED_UP",
-                StopConfirmation.active,
-            )
+        stop = session.scalar(
+            select(ShipmentStop).where(ShipmentStop.id == document.stop_id).with_for_update()
         )
+        confirmed = stop is not None and pickup_recorded(session, stop)
         same = session.scalar(
             select(ShipmentDocument.id).where(
                 ShipmentDocument.stop_id == document.stop_id,
@@ -302,7 +368,7 @@ def remove_document(
             raise ApiError(
                 409,
                 "DOCUMENT_IN_USE",
-                f"This pickup is confirmed; upload another {LABELS[document.kind]} first.",
+                f"This pickup is recorded; upload another {LABELS[document.kind]} first.",
             )
     document.active = False
     document.removed_at = datetime.now(UTC)
@@ -313,4 +379,10 @@ def remove_document(
     return document_out(document)
 
 
-__all__ = ["DOCUMENT_KINDS", "missing_for_pickup", "router"]
+__all__ = [
+    "DOCUMENT_KINDS",
+    "missing_for_pickup",
+    "pickup_stops_at",
+    "require_pickup_papers",
+    "router",
+]

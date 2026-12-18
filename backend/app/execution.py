@@ -34,9 +34,9 @@ from app.db.inventory_models import (
 )
 from app.db.plan_models import TripAllocation, TripStop
 from app.db.session import Database
-from app.db.shipment_models import CargoLine, Shipment, ShipmentStop
+from app.db.shipment_models import CargoLine, Shipment
 from app.db.trip_models import Trip
-from app.documents import missing_for_pickup
+from app.documents import pickup_stops_at, require_pickup_papers
 from app.errors import ApiError
 from app.shipments import writer_for_shipments
 from app.trip_plans import plan_view, release_reservation, trip_for
@@ -310,16 +310,8 @@ def record_freight_event(
             load_unit(session, principal, allocation, amount, occurred)
         else:
             # The shipper's own pickup needs its BOL and cargo photo on file first.
-            for shipper_stop in session.scalars(
-                select(ShipmentStop.id).where(
-                    ShipmentStop.shipment_id == allocation.shipment_id,
-                    ShipmentStop.stop_type == "PICKUP",
-                    ShipmentStop.location_id == location,
-                )
-            ):
-                missing = missing_for_pickup(session, shipper_stop)
-                if missing:
-                    raise ApiError(409, "DOCUMENTS_REQUIRED", missing)
+            for shipper_stop in pickup_stops_at(session, allocation.shipment_id, location):
+                require_pickup_papers(session, shipper_stop)
     else:
         if trip.status == "PLANNED":
             raise ApiError(409, "NOT_DISPATCHED", "Dispatch the trip before recording delivery.")

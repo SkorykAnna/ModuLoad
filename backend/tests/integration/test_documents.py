@@ -4,6 +4,7 @@
 from datetime import date
 from uuid import uuid4
 
+from test_admin_concurrency import concurrent_app  # noqa: F401
 from test_reference_access import login, workspace  # noqa: F401
 
 from app.seed_scenarios import build, run, sid
@@ -138,3 +139,95 @@ def test_pickup_needs_bol_and_photo_and_closing_needs_pod(workspace):
     locked = client.post(f"{base}/documents/{pod.json()['id']}/remove", headers=headers,
                          json={"reason": "x"})  # fmt: skip
     assert locked.json()["code"] == "DOCUMENT_IN_USE"
+
+
+def test_trip_pickup_protects_its_papers_and_a_replacement_frees_the_old_copy(workspace):
+    """Reproduction: BOL + photo, trip PICKUP, then removing the only BOL returned 200."""
+    from test_execution import event
+    from test_trip_plans import direct, put_plan, trip
+
+    client, sessions = workspace
+    headers = seeded(client, sessions)
+    papers_at(client, headers, "S03", "F03")
+    t = trip(client, headers)
+    saved = put_plan(client, headers, t["id"], t["version"], ["F03", "F04"],
+                     [direct(client, "S03", 0, 1, "2")])  # fmt: skip
+    plan = client.post(f"/api/v1/trips/{t['id']}/plan/publish", headers=headers,
+                       json={"version": saved.json()["version"]}).json()  # fmt: skip
+    picked = event(client, headers, t["id"], plan["allocations"][0]["id"], "PICKUP", "2")
+    assert picked.status_code == 201, picked.text
+    base = f"/api/v1/shipments/{sid('S03')}"
+    papers = client.get(f"{base}/documents").json()["items"]
+    bol = next(d for d in papers if d["kind"] == "BOL")
+    refused = client.post(f"{base}/documents/{bol['id']}/remove", headers=headers,
+                          json={"reason": "Wrong file"})  # fmt: skip
+    assert refused.status_code == 409 and refused.json()["code"] == "DOCUMENT_IN_USE"
+    replacement = upload(client, headers, sid("S03"), "BOL", PDF + b"% corrected\n",
+                         bol["stop_id"])  # fmt: skip
+    assert replacement.status_code == 201, replacement.text
+    removed = client.post(f"{base}/documents/{bol['id']}/remove", headers=headers,
+                          json={"reason": "Replaced by a corrected scan"})  # fmt: skip
+    assert removed.status_code == 200 and removed.json()["active"] is False
+    history = client.get(f"{base}/documents").json()["items"]  # removed copies stay listed
+    kept = next(d for d in history if d["id"] == bol["id"])
+    assert kept["active"] is False and kept["removal_reason"] == "Replaced by a corrected scan"
+    left = client.post(f"{base}/documents/{replacement.json()['id']}/remove", headers=headers,
+                       json={"reason": "x"})  # fmt: skip
+    assert left.json()["code"] == "DOCUMENT_IN_USE"
+
+
+def test_local_pickup_protects_its_papers(workspace):
+    from test_warehouse import picked_leg
+
+    client, sessions = workspace
+    headers, _, _, _ = picked_leg(client, sessions)  # uploads the papers, then picks up 6
+    base = f"/api/v1/shipments/{sid('S09')}"
+    photo = next(d for d in client.get(f"{base}/documents").json()["items"]
+                 if d["kind"] == "CARGO_PHOTO")  # fmt: skip
+    refused = client.post(f"{base}/documents/{photo['id']}/remove", headers=headers,
+                          json={"reason": "Blurry"})  # fmt: skip
+    assert refused.status_code == 409 and refused.json()["code"] == "DOCUMENT_IN_USE"
+
+
+def test_pickup_and_removal_racing_never_both_succeed(concurrent_app):  # noqa: F811
+    import threading
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+
+    application, engine = concurrent_app
+    plan, as_of = build(date(2030, 1, 7))
+    with Session(engine) as session:
+        run(session, plan, date(2030, 1, 7), as_of)
+        session.commit()
+    first = TestClient(application, base_url="http://127.0.0.1")
+    second = TestClient(application, base_url="http://127.0.0.1")
+    a, b = login(first), login(second, "demo.dispatcher")
+    papers_at(first, a, "S03", "F03")
+    shipment = first.get(f"/api/v1/shipments/{sid('S03')}").json()
+    pickup = next(s for s in shipment["stops"] if s["stop_type"] == "PICKUP")
+    base = f"/api/v1/shipments/{shipment['id']}"
+    bol = next(d for d in first.get(f"{base}/documents").json()["items"] if d["kind"] == "BOL")
+    barrier = threading.Barrier(2)
+    results = {}
+
+    def confirm():
+        barrier.wait(timeout=10)
+        results["pickup"] = first.post(
+            f"{base}/stops/{pickup['id']}/confirmations",
+            headers={**a, "Idempotency-Key": str(uuid4())},
+            json={"event": "PICKED_UP", "local_time": "2026-12-01T09:15",
+                  "timezone": "America/Chicago", "version": shipment["version"]},
+        ).status_code  # fmt: skip
+
+    def remove():
+        barrier.wait(timeout=10)
+        results["remove"] = second.post(f"{base}/documents/{bol['id']}/remove", headers=b,
+                                        json={"reason": "Race"}).status_code  # fmt: skip
+
+    threads = [threading.Thread(target=confirm), threading.Thread(target=remove)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert sorted(results.values()) == [200, 409], results
