@@ -5,7 +5,8 @@
 This changes a remote database: run it only when the owner decides to. It asks for the Supabase
 connection string without echoing it, keeps it in memory only (never on disk, in the log or on
 the console) and runs: dry run → apply → verify. The seed only adds missing synthetic records,
-fills synthetic fields that are still unknown and keeps edits. It never migrates; apply migrations first (README, "Hosted test stand").
+fills synthetic fields that are still unknown and keeps edits. It never migrates; apply
+migrations first (README, "Hosted test stand").
 """
 
 import getpass
