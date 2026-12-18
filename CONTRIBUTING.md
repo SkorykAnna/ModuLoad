@@ -57,7 +57,8 @@ and checks; that is not permission for other integrations or deployments.
   No startup `create_all`, no automatic seed or reset.
 - Hosted stand: https://moduload.vercel.app (Supabase). Apply a migration to Supabase
   **before** merging to `main`, because the health check compares `SCHEMA_REVISION`.
-- Locally: `scripts/local_postgres.py start`; do not repeat bootstrap or reset.
+- Locally: `scripts/local_postgres.py start`, or `scripts/update_local.py` after a pull; do not
+  repeat bootstrap or reset. Downgrades are refused unless the database is disposable.
 - `python -m app.seed_demo_clean` and `python -m app.seed_scenarios --apply` are explicit
   and keep existing edits.
 
@@ -66,5 +67,6 @@ and checks; that is not permission for other integrations or deployments.
 After each slice update `docs/IMPLEMENTATION_STATUS.md` with the changes, the commands
 run, actual results, limitations and next steps. Skipped or not-run checks are not passed.
 
-Checks: backend Ruff / mypy / pytest; frontend lint / typecheck / test / build; and a
-separate migration gate on a real PostgreSQL database (see README).
+Checks: backend Ruff / mypy / pytest; frontend lint / typecheck / test / build; a separate
+migration gate on a real PostgreSQL database, including the RLS / grants catalog test (see
+README); and the browser scenarios on a freshly seeded synthetic database.

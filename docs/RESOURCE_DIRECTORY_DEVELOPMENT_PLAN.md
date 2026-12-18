@@ -1,7 +1,10 @@
 # ModuLoad — directories, resources and verification scenarios plan
 
-Date: **2026-12-16**. Status: **implemented on branch `resources-r1` (R0–R5); R6 deferred** —
-see the [implementation status](IMPLEMENTATION_STATUS.md) for evidence per acceptance case.
+Date: **2026-12-16**. Status (updated 2026-12-18): R0–R6 implemented and merged to `main`;
+the audit fixes of [ADR 0025](decisions/0025-stabilization-custody-dispatch-replay.md) are on
+branch `stabilize`, not merged. See the [implementation status](IMPLEMENTATION_STATUS.md) for
+evidence and the gates still open. The brief in §19 is the historical R0–R5 brief; §19.1 is the
+current one.
 Basis: the owner's request and her clarifications of *POC only* and *No border areas*.
 Decision record: [ADR 0018](decisions/0018-resource-directories-and-demo-scenarios.md).
 Base specification: [TMS_MASTER_SPEC.md](TMS_MASTER_SPEC.md), especially §0.2, §6 and §12.
@@ -966,3 +969,20 @@ Run appropriate backend/frontend checks, real PG gate and targeted browser flows
 Update implementation status with commands, actual results, limits and next slice.
 Report what is implemented separately from what remains only planned.
 ```
+
+### 19.1 Current brief (2026-12-18)
+
+```text
+Read CONTRIBUTING.md, README.md, docs/TMS_MASTER_SPEC.md, docs/IMPLEMENTATION_STATUS.md
+(milestones and "Current state" first) and docs/decisions/ through ADR 0025.
+R0–R6 are on main; the stabilization branch adds migrations 0022–0023 and the shared custody,
+freight-rule, replay and unsaved-change guards. Do not start Phase 8 while the gates marked
+Open in the milestone table are unreviewed; Phase 3b stays deferred.
+Keep: additive migrations only (never rewrite an applied one), RLS on every new table,
+custody counted through app/custody.py, publish/dispatch rules through app/dispatch_rules.py,
+access checks before any idempotent replay, editors registered with app/unsaved.ts.
+No reset, downgrade on a kept database, automatic seed, historical import, deployment or
+remote database change without the owner's explicit approval for that batch.
+Report locally verified results separately from the unverified hosted state.
+```
+
