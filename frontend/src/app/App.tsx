@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kind } from '../api/client';
 import { Dashboard } from '../components/Dashboard';
 import { HealthPanel } from '../components/HealthPanel';
@@ -19,7 +19,7 @@ import { HeaderClock } from '../components/HeaderClock';
 import { AccountMenu } from '../components/AccountMenu';
 import { AccountPage } from '../components/AccountPage';
 import { ThemeSwitch } from '../components/ThemeSwitch';
-import { Sidebar } from '../components/Sidebar';
+import { MainMenu, PinnedBar, useMenuPin } from '../components/MainMenu';
 
 function Overview({ identity }: { identity: Identity }) {
   const [counts, setCounts] = useState<Record<Kind, number> | null>(null);
@@ -48,8 +48,7 @@ export function App() {
   const route = useRoute();
   const [pending, setPending] = useState(0);
   const [toast, setToast] = useState('');
-  const [navOpen, setNavOpen] = useState(false);
-  const closeNav = useCallback(() => setNavOpen(false), []);
+  const [pinned, setPinned] = useMenuPin();
   useEffect(() => {
     if (!identity || (!isAdmin(identity) && !changesNeedApproval(identity))) return;
     const controller = new AbortController();
@@ -98,7 +97,7 @@ export function App() {
   const admin = isAdmin(identity);
   const freight = canRead(identity, 'shipments');
   const storage = canRead(identity, 'warehouse');
-  // The theme sits in the top bar on wide screens and inside the menu on phones.
+  // The theme sits in the top bar on wide screens and in the menu panel on phones.
   const theme = <ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} />;
   let content;
   if (route.page === 'overview') content = <Overview identity={identity} />;
@@ -115,8 +114,9 @@ export function App() {
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page as Kind} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} account={theme} />
-    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="demo-badge" title="Demo workspace: all initial records are synthetic">DEMO</span></div><span className="topbar-theme">{theme}</span><div className="topbar-actions"><HeaderClock /><AccountMenu identity={identity} onSignOut={() => void signOut()} busy={busy} /></div></header>
+    <div className="masthead"><header className="topbar"><MainMenu identity={identity} page={route.page} pending={pending} pinned={pinned} onPin={setPinned} footer={theme} /><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="demo-badge" title="Demo workspace: all initial records are synthetic">DEMO</span></div><span className="topbar-theme">{theme}</span><div className="topbar-actions"><HeaderClock /><AccountMenu identity={identity} onSignOut={() => void signOut()} busy={busy} /></div></header>
+      {pinned && <PinnedBar identity={identity} page={route.page} pending={pending} onPin={setPinned} />}</div>
+    <div className="workspace">
       <main id="main" tabIndex={-1}>{toast && <div className="notice approval-toast" role="status"><span>{toast}</span><button onClick={() => setToast('')}>Close</button></div>}{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
   </div>;
 }

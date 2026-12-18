@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { openPage } from './menu';
 
 test('unsaved shipment survives cancelled Back, Forward and reload', async ({ page }) => {
   const credentials = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../.local/demo-accounts.json'), 'utf8'));
@@ -11,9 +12,8 @@ test('unsaved shipment survives cancelled Back, Forward and reload', async ({ pa
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Shipments', exact: true })).toBeVisible();
   } catch { throw new Error('Demo sign-in failed; credentials omitted.'); }
-  const nav = page.getByRole('navigation');
-  await nav.getByRole('button', { name: 'Company Fleet', exact: true }).click();
-  await nav.getByRole('button', { name: 'Shipments', exact: true }).click();
+  await openPage(page, 'Company Fleet');
+  await openPage(page, 'Shipments');
   // Open an empty manual draft without creating any database record.
   await page.evaluate(() => { window.location.hash = '/shipments?id=new'; });
   const notes = page.getByRole('textbox', { name: 'Notes', exact: true }).first();
@@ -24,7 +24,7 @@ test('unsaved shipment survives cancelled Back, Forward and reload', async ({ pa
   await expect.poll(() => prompts).toBe(1);
   await expect(page).toHaveURL(/id=new/);
   await expect(notes).toHaveValue('Unsaved browser history verification', { timeout: 15000 });
-  await nav.getByRole('button', { name: 'Company Fleet', exact: true }).click();
+  await openPage(page, 'Company Fleet');
   await expect.poll(() => prompts).toBe(2);
   await expect(notes).toHaveValue('Unsaved browser history verification');
   page.removeAllListeners('dialog');

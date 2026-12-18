@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { openPage } from './menu';
 
 const local = path.resolve(import.meta.dirname, '../../.local');
 const credentials: Record<string, string> = JSON.parse(readFileSync(path.join(local, 'demo-accounts.json'), 'utf-8'));
@@ -23,9 +24,7 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
   await page.goto('/');
   await signIn(page, 'demo.admin');
   try {
-    await expect(page.getByRole('navigation')).toBeVisible();
-    await page.getByRole('navigation').getByRole('button', { name: 'All records', exact: true }).click();
-    await page.getByRole('navigation').getByRole('button', { name: 'All parties', exact: true }).click();
+    await openPage(page, 'All parties');
     await page.getByRole('button', { name: 'New party', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     await page.getByRole('button', { name: 'Save record', exact: true }).click();
@@ -42,7 +41,7 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
     await expect(page.getByRole('table').getByText(name, { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByLabel('Search by name')).toHaveValue(name);
-    await page.getByRole('navigation').getByRole('button', { name: 'Equipment Profiles', exact: true }).click();
+    await openPage(page, 'Equipment Profiles');
     await page.getByRole('button', { name: 'Open DEMO_52FT', exact: true }).click();
     await expect(page.getByLabel('Nominal length (in)', { exact: true })).toHaveValue('624.00');
     await expect(page.getByLabel('Payload capacity (lb)', { exact: true })).toHaveValue('');
@@ -51,14 +50,14 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
     await page.getByRole('button', { name: 'Account menu', exact: true }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await signIn(page, 'demo.viewer');
-    await page.getByRole('navigation').getByRole('button', { name: 'All parties', exact: true }).click();
+    await openPage(page, 'All parties');
     await expect(page.getByRole('button', { name: 'New party', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Open Aster Freight Demo', exact: true }).click();
     await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('readonly', '');
     await expect(page.getByRole('button', { name: 'Save record', exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Open the menu', exact: true }).click();
-    await expect(page.getByRole('navigation').getByRole('button', { name: 'All locations', exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'All locations', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally {
     if (recordId) {

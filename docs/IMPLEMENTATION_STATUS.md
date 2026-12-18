@@ -112,6 +112,11 @@ Checks (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18): ruff and mypy clean
 head`, `check`, downgrade to `0018_execution` and back; **127 backend tests passed**; frontend
 lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation passed.
 
+## Menu under the logo (2026-12-18)
+
+Decision: [ADR 0024](decisions/0024-menu-under-the-logo.md). No side column: the logo opens
+the menu; it can be pinned as a bar under the header (per browser). Frontend only, no migration.
+
 ## Account menu and user profile (2026-12-18)
 
 Decision: [ADR 0023](decisions/0023-account-menu-and-profile.md). Migration `0021_user_profile`

@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { openPage } from './menu';
 
 /*
  * Golden path of plan R6 on the synthetic scenario pack (resource-demo-v1 must be applied):
@@ -67,7 +68,7 @@ test('local pickup, receiving, load plan, loading, delivery and POD', async ({ p
   await call.send('post', `/local-tasks/${task.id}/events`, { version: task.version + 1, kind: 'PICKUP', occurred_at: now(), leg_id: task.legs[0].id, quantity: cargo.quantity });
 
   // Warehouse screen: receive 6 with the keyboard only.
-  await page.getByRole('navigation').getByRole('button', { name: 'Warehouse', exact: true }).click();
+  await openPage(page, 'Warehouse');
   await page.getByLabel('Warehouse or cross-dock').selectOption(sid('W01'));
   await page.getByRole('button', { name: `Receive ${shipment.internal_ref}` }).first().click();
   const form = page.getByRole('form', { name: 'Receive freight' });
