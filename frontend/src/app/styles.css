@@ -506,7 +506,7 @@ tr.row-selected td { background: var(--ml-primary-soft); }
 .topbar-who strong, .topbar-who .account-label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account-actions { display: contents; }
 .sidebar-account, .nav-close { display: none; }
-@media (max-width: 1360px) { .header-clock time span { display: none; } .header-clock select { max-width: 160px; } .topbar { padding-inline: 28px; } }
+@media (max-width: 1360px) { .header-clock time span { display: none; } .header-clock select { max-width: 190px; } .topbar { padding-inline: 28px; } }
 @media (max-width: 680px) {
   .account-actions { display: none; }
   .topbar { flex-wrap: nowrap; min-height: 56px; padding-block: 6px; }
