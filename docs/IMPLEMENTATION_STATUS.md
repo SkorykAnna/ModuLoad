@@ -10,19 +10,18 @@ Sections below the milestone table are dated branch reports kept as history; the
 
 | Place | State | How it was checked |
 |---|---|---|
-| branch `stabilize` | ADR 0025 fixes, migrations `0022_protect_all_tables` and `0023_custody_sources`; **not merged, not deployed** | full checks below, Vercel Sandbox |
-| `main` (GitHub) → https://moduload.vercel.app | menu under the logo (ADR 0024) and everything before it; schema expected `0021_user_profile` | production deployment READY, `/api/v1/health/ready` = 200 on 2026-12-18 |
-| hosted database (Supabase) | revision `0021_user_profile`; **0022 and 0023 not applied** | read-only query on 2026-12-18: 57 public tables, all with RLS, no policies, no `anon` / `authenticated` table or sequence privileges. Not re-checked after that moment |
-| hosted demo data | `resource-demo-v1` loaded earlier (verify reported 66 fixtures, none missing or edited); the 2026-12-18 seed changes (consolidation agreements, V08 equipment) are not loaded there | not re-checked |
-| the owner's Windows copy | on `main` (`673861d`) | `scripts/update_local.py` replaces the ignored `.local/update_local.py` once `stabilize` is merged |
+| `main` (GitHub) → https://moduload.vercel.app | stabilization (ADR 0025) merged on 2026-12-18 with migrations `0022_protect_all_tables` and `0023_custody_sources` | full checks below; production deployment READY, `/api/v1/health/ready` = 200 after the merge |
+| hosted database (Supabase) | revision `0023_custody_sources`, applied 2026-12-18 with the owner's approval | query after applying: 57 public tables, all with RLS, no policies, no `anon` / `authenticated` table or sequence privileges, the 0023 constraints and index present |
+| hosted demo data | `resource-demo-v1` (base date 2027-01-11) with the consolidation agreements and V08 equipment added on 2026-12-18; see "Seed fills" below | seed statements applied in one transaction; checked by query |
+| the owner's Windows copy | updated to `main` and migrated with `scripts/update_local.py` | see `.local/update_local.log` (ignored) |
 
-Before `stabilize` is merged: apply `0022` and `0023` to Supabase (health compares the schema
-revision), then merge; hosted dispatch will then refuse trips whose permissions, weights,
-payload or required equipment are unknown until those are recorded.
+Seed fills: values added to the synthetic pack after a database was seeded (the consolidation
+agreements of S01, S04, S09 and S10) are written only where the record is still synthetic and
+the field is still unknown; a value a user recorded, including "refused", stays.
 
 ## Stabilization (ADR 0025, 2026-12-18)
 
-Fixes by priority, each with a regression test that reproduces the audit finding:
+Merged to `main` and deployed on 2026-12-18. Fixes by priority, each with a regression test that reproduces the audit finding:
 
 1. **Table protection** — `0022` enables RLS on every table of the schema and revokes Data API
    roles where they exist. `test_every_table_has_row_level_security_and_no_api_grants` checks a
@@ -50,7 +49,7 @@ Fixes by priority, each with a regression test that reproduces the audit finding
    (`test_downgrade_is_refused_unless_the_database_is_disposable`); tracked
    `scripts/update_local.py` and `scripts/seed_hosted.py`; environment variables in the README.
 
-Checks on `stabilize` (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, Node 22, Edge):
+Checks before the merge (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, Node 22, Edge):
 see the last section of this page.
 
 ## Milestones
@@ -67,15 +66,15 @@ see the last section of this page.
 | Phase 3a — import dry run (ADR 0010) | local read-only reader, profiles, classifier, value-free report | Unit tests; the real dry run is run by the owner locally |
 | Truck routing (ADR 0011), addresses (ADR 0012), rate con PDF (ADR 0013), brand (ADR 0014), trips (ADR 0015), overview (ADR 0016) | as described in the ADRs | Passed |
 | Phase 3b — importer staging / review / commit | **Deferred** (ADR 0019): needs approved profiles and a reviewed selection; the synthetic packs do not depend on it | Gate recorded, not passed |
-| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`); legs from a warehouse take a unit reservation (`0023`) | Passed on `main`; custody fixes on `stabilize` (ADR 0025) |
-| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`); receipt sources (`0023`) | Reopened by the audit; fixed on `stabilize`. **Open:** unit split lineage (spec §6), receiving trip deliveries in a browser scenario |
-| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`); consolidation / split / requirement rules (ADR 0025) | Reopened by the audit; fixed on `stabilize`. **Open:** stacking and floor-spot geometry stay estimates |
-| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) and POD files (`0019`); dispatch re-checks freight rules (ADR 0025) | Reopened by the audit; fixed on `stabilize`. **Open:** HOS / appointment feasibility are not checked |
+| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`); legs from a warehouse take a unit reservation (`0023`) | Passed; custody fixes of ADR 0025 merged |
+| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`); receipt sources (`0023`) | Reopened by the audit; fixed by ADR 0025. **Open:** unit split lineage (spec §6), receiving trip deliveries in a browser scenario |
+| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`); consolidation / split / requirement rules (ADR 0025) | Reopened by the audit; fixed by ADR 0025. **Open:** stacking and floor-spot geometry stay estimates |
+| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) and POD files (`0019`); dispatch re-checks freight rules (ADR 0025) | Reopened by the audit; fixed by ADR 0025. **Open:** HOS / appointment feasibility are not checked |
 | Roles and approvals (ADR 0022) | owner / admin / dispatcher / accounting / HR / safety / warehouse / read-only; area guards; dispatcher fleet changes queued for admin approval; owner-only user admin, ownership transfer (`0020`) | **Passed** |
 | Time zones (ADR 0021) | site zone from the map point (offline), facility-local appointment / pickup / delivery / receipt / local task times, header clock with a display-zone picker; admin-set first passwords | **Passed** |
 | Shipment documents (ADR 0020) | rate confirmation kept from the import, BOL + cargo photo before a pickup, POD file to close, soft removal, viewer cannot open files (`0019`) | **Passed** |
-| Stabilization (ADR 0025) | table protection, custody, freight rules, replay access, pickup evidence, unsaved changes (`0022`, `0023`) | Passed on `stabilize`; **not merged or deployed** |
-| Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started.** Not to begin before `stabilize` is merged and the open gates above are reviewed |
+| Stabilization (ADR 0025) | table protection, custody, freight rules, replay access, pickup evidence, unsaved changes (`0022`, `0023`) | **Passed**; merged and deployed 2026-12-18 |
+| Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started.** Not to begin before the open gates above are reviewed |
 
 ## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
 
@@ -282,12 +281,10 @@ All backend tests below ran on real PostgreSQL in the run above.
 
 ## Resume point
 
-1. Review `stabilize`; apply `0022` and `0023` to Supabase; merge; check `/health/ready`.
-2. Hosted demo data (owner decision): `python scripts/seed_hosted.py` adds the new synthetic
-   agreements and equipment to records that are missing them; edited records stay as they are.
-3. Local: `python scripts/update_local.py` after each pull (migrates to head, explicit seeds,
+1. Local: `python scripts/update_local.py` after each pull (migrates to head, explicit seeds,
    verify). `--install` also installs the pinned packages.
-4. Next: review the open gates in the milestone table, then decide on Phase 8.
+2. Hosted demo data, when the pack changes (owner decision): `python scripts/seed_hosted.py`.
+3. Next: review the open gates in the milestone table, then decide on Phase 8.
 
 ## History
 

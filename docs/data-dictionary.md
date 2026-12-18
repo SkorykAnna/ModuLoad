@@ -1,6 +1,6 @@
 # Data dictionary
 
-Current schema head on branch `stabilize`: **`0023_custody_sources`** (Alembic revisions `0001` … `0023`, all additive; `main` and the hosted stand are at `0021_user_profile`).
+Current schema head: **`0023_custody_sources`** (Alembic revisions `0001` … `0023`, all additive; the hosted stand is at the same revision).
 
 Every table has row level security without policies, and the Supabase Data API roles hold no privileges on tables or sequences (ADR 0007, enforced for all tables by `0022`).
 The future logical model is in master spec §6. Every business table has a UUID `id`,

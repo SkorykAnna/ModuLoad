@@ -191,7 +191,8 @@ Changes to it are owner decisions, made in this order: apply the new migrations 
 (the readiness check compares the schema revision), then merge to `main` (Vercel deploys it),
 then check `/api/v1/health/ready`. Synthetic data is loaded only on request with
 `python scripts/seed_hosted.py`, which asks for the connection string without echoing or
-saving it. The stand holds synthetic records only.
+saving it. Reruns add missing synthetic records and fill synthetic fields that are still
+unknown; nothing a user recorded is overwritten. The stand holds synthetic records only.
 
 ## Environment variables
 

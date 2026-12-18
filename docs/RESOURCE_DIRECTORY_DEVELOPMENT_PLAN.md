@@ -1,8 +1,8 @@
 # ModuLoad — directories, resources and verification scenarios plan
 
 Date: **2026-12-16**. Status (updated 2026-12-18): R0–R6 implemented and merged to `main`;
-the audit fixes of [ADR 0025](decisions/0025-stabilization-custody-dispatch-replay.md) are on
-branch `stabilize`, not merged. See the [implementation status](IMPLEMENTATION_STATUS.md) for
+the audit fixes of [ADR 0025](decisions/0025-stabilization-custody-dispatch-replay.md) were
+merged and deployed on 2026-12-18. See the [implementation status](IMPLEMENTATION_STATUS.md) for
 evidence and the gates still open. The brief in §19 is the historical R0–R5 brief; §19.1 is the
 current one.
 Basis: the owner's request and her clarifications of *POC only* and *No border areas*.
@@ -975,8 +975,8 @@ Report what is implemented separately from what remains only planned.
 ```text
 Read CONTRIBUTING.md, README.md, docs/TMS_MASTER_SPEC.md, docs/IMPLEMENTATION_STATUS.md
 (milestones and "Current state" first) and docs/decisions/ through ADR 0025.
-R0–R6 are on main; the stabilization branch adds migrations 0022–0023 and the shared custody,
-freight-rule, replay and unsaved-change guards. Do not start Phase 8 while the gates marked
+R0–R6 and the stabilization (migrations 0022–0023; shared custody, freight-rule, replay and
+unsaved-change guards) are on main and the hosted stand. Do not start Phase 8 while the gates marked
 Open in the milestone table are unreviewed; Phase 3b stays deferred.
 Keep: additive migrations only (never rewrite an applied one), RLS on every new table,
 custody counted through app/custody.py, publish/dispatch rules through app/dispatch_rules.py,
