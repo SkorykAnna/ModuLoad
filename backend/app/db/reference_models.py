@@ -25,6 +25,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.models import Base
 
+EMAIL_CHECK = "email IS NULL OR email ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'"
+
 
 class User(Base):
     __tablename__ = "users"
@@ -35,10 +37,14 @@ class User(Base):
     password_change_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Per-user UI appearance (ADR 0014): LIGHT, DARK or SYSTEM (follow the device).
     ui_theme: Mapped[str] = mapped_column(String(10), server_default=text("'SYSTEM'"))
+    # Shown in the account menu and the user list (ADR 0023). Nothing is ever emailed.
+    full_name: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(254))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         CheckConstraint("ui_theme IN ('LIGHT', 'DARK', 'SYSTEM')", name="ui_theme_known"),
+        CheckConstraint(EMAIL_CHECK, name="email_format"),
     )
 
 

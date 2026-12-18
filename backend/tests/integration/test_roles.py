@@ -155,3 +155,31 @@ def test_owner_admin_and_area_roles(workspace):
     assert handed.status_code == 200 and "OWNER" in handed.json()["roles"]
     roles = {u["username"]: u["roles"] for u in client.get("/api/v1/admin/users").json()}
     assert roles["demo.admin"] == ["ADMIN"] and roles["ops.admin"] == ["OWNER"]
+
+
+def test_profile_name_and_email(workspace):
+    """Everyone edits their own name and email; admins edit others' except owner/admins."""
+    client, _ = workspace
+    dispatcher = csrf_headers(client, "demo.dispatcher")
+    profile = {"full_name": "  Dana   Ruiz ", "email": "Dana@Example.com"}
+    mine = client.put("/api/v1/auth/profile", headers=dispatcher, json=profile)
+    assert mine.status_code == 200, mine.text
+    assert (mine.json()["full_name"], mine.json()["email"]) == ("Dana Ruiz", "dana@example.com")
+    bad = client.put("/api/v1/auth/profile", headers=dispatcher, json={"email": "not-an-email"})
+    assert bad.status_code == 422
+    cleared = client.put("/api/v1/auth/profile", headers=dispatcher, json={"full_name": ""})
+    assert cleared.json()["full_name"] is None and cleared.json()["email"] is None
+    assert client.put("/api/v1/auth/profile", json={"full_name": "x"}).status_code == 403
+
+    owner = csrf_headers(client, "demo.admin")
+    target = str(demo_id("demo.dispatcher"))
+    profile = {"full_name": "Dana Ruiz", "email": "dana@example.com"}
+    set_by_admin = client.put(f"/api/v1/admin/users/{target}/profile", headers=owner, json=profile)
+    assert set_by_admin.status_code == 200, set_by_admin.text
+    listed = {u["username"]: u for u in client.get("/api/v1/admin/users").json()}
+    assert listed["demo.dispatcher"]["email"] == "dana@example.com"
+    created = client.post("/api/v1/admin/users", headers=owner, json={
+        "username": "new.hire", "full_name": "New Hire", "email": "new@example.com",
+        "roles": ["HR"], "all_facilities": True})  # fmt: skip
+    assert created.status_code == 201, created.text
+    assert created.json()["user"]["full_name"] == "New Hire"

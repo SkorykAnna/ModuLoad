@@ -1,6 +1,6 @@
 # Data dictionary
 
-Current schema head: **`0020_roles`** (Alembic revisions `0001` … `0020`, all additive).
+Current schema head: **`0021_user_profile`** (Alembic revisions `0001` … `0021`, all additive).
 The future logical model is in master spec §6. Every business table has a UUID `id`,
 `organization_id` (scope comes from the session, never from the payload), and — where
 records are edited — a positive `version` for optimistic concurrency and
@@ -12,7 +12,7 @@ Decimals are returned by the API as strings.
 | Table | Purpose and key fields |
 |---|---|
 | organizations | name, timezone, `demo_mode` (must be true) |
-| users | unique username, Argon2 `password_hash`, active, `password_change_required`, `ui_theme`; credentials are never returned |
+| users | unique username, Argon2 `password_hash`, active, `password_change_required`, `ui_theme`, optional `full_name` and `email` (reference only, never emailed; ADR 0023); credentials are never returned |
 | memberships | user × organization, `roles` (ADMIN / DISPATCHER / READ_ONLY), `all_facilities` |
 | membership_facilities | explicit facility scope of a membership |
 | auth_sessions | SHA-256 `token_hash`, `csrf_token`, expiry / revocation |

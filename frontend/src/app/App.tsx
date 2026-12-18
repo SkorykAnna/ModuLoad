@@ -9,13 +9,16 @@ import { LocalSchedule } from '../components/LocalSchedule';
 import { WarehousePage } from '../components/WarehousePage';
 import { TripsPage } from '../components/TripsPage';
 import { UsersPage } from '../components/UsersPage';
-import { canRead, changesNeedApproval, describeRoles, isAdmin } from './permissions';
+import { canRead, changesNeedApproval, isAdmin } from './permissions';
 import { ApprovalsPage } from '../components/ApprovalsPage';
 import { Brand } from '../components/Brand';
 import { applyTheme, cachedPreference, useTheme, type ThemePreference } from './theme';
 import { directoryLabels, labels, navigate, useRoute, type DirectoryView } from './navigation';
 import { DirectoryPage } from '../components/DirectoryPage';
 import { HeaderClock } from '../components/HeaderClock';
+import { AccountMenu } from '../components/AccountMenu';
+import { AccountPage } from '../components/AccountPage';
+import { ThemeSwitch } from '../components/ThemeSwitch';
 import { Sidebar } from '../components/Sidebar';
 
 function Overview({ identity }: { identity: Identity }) {
@@ -95,11 +98,11 @@ export function App() {
   const admin = isAdmin(identity);
   const freight = canRead(identity, 'shipments');
   const storage = canRead(identity, 'warehouse');
-  // Theme, password and sign-out: in the top bar on wide screens, inside the menu on phones.
-  const account = <><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => { closeNav(); navigate('account'); }}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></>;
+  // The theme sits in the top bar on wide screens and inside the menu on phones.
+  const theme = <ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} />;
   let content;
   if (route.page === 'overview') content = <Overview identity={identity} />;
-  else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
+  else if (route.page === 'account') content = <AccountPage identity={identity} onChanged={setIdentity} />;
   else if (['shipments', 'trips', 'local-schedule'].includes(route.page) && !freight) content = <p role="alert" className="error-banner">Your role does not work with freight. Use the directories for drivers and the fleet.</p>;
   else if (route.page === 'warehouse' && !storage) content = <p role="alert" className="error-banner">Your role does not work with the warehouse.</p>;
   else if (route.page === 'approvals') content = <ApprovalsPage identity={identity} onCount={setPending} />;
@@ -112,16 +115,8 @@ export function App() {
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page as Kind} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} account={account} />
-    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><HeaderClock /><span className="account-actions">{account}</span></div></header>
+    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} account={theme} />
+    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="demo-badge" title="Demo workspace: all initial records are synthetic">DEMO</span></div><span className="topbar-theme">{theme}</span><div className="topbar-actions"><HeaderClock /><AccountMenu identity={identity} onSignOut={() => void signOut()} busy={busy} /></div></header>
       <main id="main" tabIndex={-1}>{toast && <div className="notice approval-toast" role="status"><span>{toast}</span><button onClick={() => setToast('')}>Close</button></div>}{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
-  </div>;
-}
-
-const THEMES: [ThemePreference, string][] = [['LIGHT', 'Light'], ['DARK', 'Dark'], ['SYSTEM', 'System']];
-
-export function ThemeSwitch({ value, onChange, disabled }: { value: ThemePreference; onChange: (theme: ThemePreference) => void; disabled?: boolean }) {
-  return <div className="theme-switch" role="group" aria-label="Appearance">
-    {THEMES.map(([theme, label]) => <button key={theme} type="button" aria-pressed={value === theme} disabled={disabled} onClick={() => onChange(theme)}>{label}</button>)}
   </div>;
 }

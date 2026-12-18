@@ -45,6 +45,7 @@ test('admin saves and refreshes a party; viewer can inspect but cannot edit', as
     await expect(page.getByLabel('Payload capacity (lb)', { exact: true })).toHaveValue('');
     mkdirSync(path.join(local, 'screenshots'), { recursive: true });
     await page.screenshot({ path: path.join(local, 'screenshots/moduload-equipment.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await signIn(page, 'demo.viewer');
     await page.getByRole('navigation').getByRole('button', { name: 'All parties', exact: true }).click();

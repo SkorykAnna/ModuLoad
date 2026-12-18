@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -9,7 +10,7 @@ from uuid import UUID
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import select, update
 
 from app.db.models import Organization
@@ -54,6 +55,35 @@ class Identity(BaseModel):
     facility_ids: list[UUID]
     password_change_required: bool
     ui_theme: Literal["LIGHT", "DARK", "SYSTEM"] = "SYSTEM"
+    full_name: str | None = None
+    email: str | None = None
+
+
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class ProfileInput(BaseModel):
+    """Name and email shown in the account menu and the user list. Blank clears a field."""
+
+    model_config = ConfigDict(extra="forbid")
+    full_name: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=254)
+
+    @field_validator("full_name")
+    @classmethod
+    def tidy_name(cls, value: str | None) -> str | None:
+        value = " ".join((value or "").split())
+        return value or None
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str | None) -> str | None:
+        value = (value or "").strip().lower()
+        if not value:
+            return None
+        if not EMAIL.fullmatch(value):
+            raise ValueError("Enter an email like name@example.com")
+        return value
 
 
 class PreferencesInput(BaseModel):
@@ -187,6 +217,7 @@ def identity(principal: Principal, session: Database) -> Identity:
     organization = session.get(Organization, principal.organization_id)
     if organization is None:
         raise ApiError(401, "AUTH_REQUIRED", "Organization access is unavailable.")
+    user = session.get(User, principal.user_id)
     return Identity(
         username=principal.username,
         organization_id=organization.id,
@@ -196,7 +227,9 @@ def identity(principal: Principal, session: Database) -> Identity:
         all_facilities=principal.all_facilities,
         facility_ids=list(principal.facility_ids),
         password_change_required=principal.password_change_required,
-        ui_theme=getattr(session.get(User, principal.user_id), "ui_theme", "SYSTEM"),
+        ui_theme=getattr(user, "ui_theme", "SYSTEM"),
+        full_name=getattr(user, "full_name", None),
+        email=getattr(user, "email", None),
     )
 
 
@@ -210,6 +243,21 @@ def save_preferences(
     if user is None:
         raise ApiError(401, "AUTH_REQUIRED", "Sign in to continue.")
     user.ui_theme = payload.ui_theme
+    session.commit()
+    return identity(principal, session)
+
+
+@router.put("/profile", response_model=Identity)
+def save_profile(
+    payload: ProfileInput, request: Request, principal: SignedIn, session: Database
+) -> Identity:
+    """Your own name and email. Nothing is sent to the address."""
+    verify_csrf(request, principal)
+    user = session.get(User, principal.user_id)
+    if user is None:
+        raise ApiError(401, "AUTH_REQUIRED", "Sign in to continue.")
+    user.full_name = payload.full_name
+    user.email = payload.email
     session.commit()
     return identity(principal, session)
 

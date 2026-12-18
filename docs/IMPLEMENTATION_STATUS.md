@@ -112,6 +112,16 @@ Checks (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18): ruff and mypy clean
 head`, `check`, downgrade to `0018_execution` and back; **127 backend tests passed**; frontend
 lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation passed.
 
+## Account menu and user profile (2026-12-18)
+
+Decision: [ADR 0023](decisions/0023-account-menu-and-profile.md). Migration `0021_user_profile`
+(optional `full_name`, `email` on users).
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Own name and email saved and normalized; bad email refused; blank clears; CSRF required; owner sets another user's profile and at creation | `test_roles.py::test_profile_name_and_email` | see checks below |
+| Avatar menu with name, email, roles, Profile and password, Sign out; Escape closes; icon theme buttons | `frontend/tests/account.test.tsx` | see checks below |
+
 ## Roles and approvals (2026-12-18)
 
 Decision: [ADR 0022](decisions/0022-roles-and-approvals.md). Migration `0020_roles`

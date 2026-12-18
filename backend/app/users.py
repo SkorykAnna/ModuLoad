@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from sqlalchemy import func, or_, select, update
 
-from app.auth import PASSWORDS, AdminReader, AdminWriter, Principal
+from app.auth import PASSWORDS, AdminReader, AdminWriter, Principal, ProfileInput
 from app.db.reference_models import (
     AuditEvent,
     AuthSession,
@@ -53,6 +53,8 @@ class ScopeInput(BaseModel):
 
 
 class UserCreate(ScopeInput):
+    full_name: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=254)
     username: str = Field(min_length=3, max_length=100)
     # Optional first password chosen by the admin; otherwise one is generated. Either way the
     # user sets their own at first sign-in. No email is sent: the admin hands it over privately.
@@ -66,6 +68,12 @@ class UserCreate(ScopeInput):
             raise ValueError("Use 3–100 lowercase letters, digits, dots, dashes or underscores")
         return value
 
+    @model_validator(mode="after")
+    def tidy_profile(self) -> "UserCreate":
+        profile = ProfileInput(full_name=self.full_name, email=self.email)
+        self.full_name, self.email = profile.full_name, profile.email
+        return self
+
 
 class UserUpdate(ScopeInput):
     active: bool
@@ -74,6 +82,8 @@ class UserUpdate(ScopeInput):
 class UserOutput(BaseModel):
     id: UUID
     username: str
+    full_name: str | None
+    email: str | None
     active: bool
     roles: list[str]
     all_facilities: bool
@@ -129,6 +139,8 @@ def output(session: Database, user: User, membership: Membership) -> UserOutput:
     return UserOutput(
         id=user.id,
         username=user.username,
+        full_name=user.full_name,
+        email=user.email,
         active=user.active,
         roles=list(membership.roles),
         all_facilities=membership.all_facilities,
@@ -235,6 +247,8 @@ def create_user(payload: UserCreate, principal: AdminWriter, session: Database) 
         username=payload.username,
         password_hash=PASSWORDS.hash(password),
         password_change_required=True,
+        full_name=payload.full_name,
+        email=payload.email,
     )
     session.add(user)
     session.flush()
@@ -334,6 +348,22 @@ def update_user(
         revoke_sessions(session, user.id)
     user.active = payload.active
     audit(session, principal, user.id, "UPDATE")
+    session.flush()
+    result = output(session, user, membership)
+    session.commit()
+    return result
+
+
+@router.put("/{user_id}/profile", response_model=UserOutput)
+def update_profile(
+    user_id: UUID, payload: ProfileInput, principal: AdminWriter, session: Database
+) -> UserOutput:
+    """Admins fill in a user's name and email; the owner and admins only by the owner."""
+    user, membership = member(session, principal, user_id)
+    guard_target(principal, user, membership)
+    user.full_name = payload.full_name
+    user.email = payload.email
+    audit(session, principal, user.id, "UPDATE_PROFILE")
     session.flush()
     result = output(session, user, membership)
     session.commit()

@@ -3,17 +3,18 @@ import { actionHeaders, errorMessage, request, type Identity, type Page } from '
 import { assignableRoles, describeRoles, isAdmin, isOwner, roleHelp, roleLabels } from '../app/permissions';
 
 export type ManagedUser = {
-  id: string; username: string; active: boolean; roles: string[]; all_facilities: boolean;
+  id: string; username: string; full_name?: string | null; email?: string | null; active: boolean; roles: string[]; all_facilities: boolean;
   facility_ids: string[]; password_change_required: boolean; created_at: string;
 };
 type Facility = { id: string; name: string };
-type Draft = { username: string; roles: string[]; all_facilities: boolean; facility_ids: string[]; active: boolean; password: string };
-const emptyDraft: Draft = { username: '', roles: ['DISPATCHER'], all_facilities: true, facility_ids: [], active: true, password: '' };
+type Draft = { username: string; roles: string[]; all_facilities: boolean; facility_ids: string[]; active: boolean; password: string; full_name?: string; email?: string };
+const emptyDraft: Draft = { username: '', roles: ['DISPATCHER'], all_facilities: true, facility_ids: [], active: true, password: '', full_name: '', email: '' };
 export const MIN_PASSWORD = 12;
 
 export function userPayload(draft: Draft, editing: boolean): Record<string, unknown> {
   const scope = { roles: draft.roles, all_facilities: draft.all_facilities, facility_ids: draft.all_facilities ? [] : draft.facility_ids };
-  return editing ? { ...scope, active: draft.active } : { ...scope, username: draft.username.trim().toLowerCase(), ...(draft.password ? { password: draft.password } : {}) };
+  const profile = { ...(draft.full_name?.trim() ? { full_name: draft.full_name } : {}), ...(draft.email?.trim() ? { email: draft.email } : {}) };
+  return editing ? { ...scope, active: draft.active } : { ...scope, username: draft.username.trim().toLowerCase(), ...profile, ...(draft.password ? { password: draft.password } : {}) };
 }
 
 export function UsersPage({ identity }: { identity: Identity }) {
@@ -55,7 +56,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
   function open(target: ManagedUser | 'new') {
     setSecret(null); setError(''); setEditing(target);
     setResetting(null);
-    setDraft(target === 'new' ? emptyDraft : { username: target.username, roles: target.roles, all_facilities: target.all_facilities, facility_ids: target.facility_ids, active: target.active, password: '' });
+    setDraft(target === 'new' ? emptyDraft : { username: target.username, roles: target.roles, all_facilities: target.all_facilities, facility_ids: target.facility_ids, active: target.active, password: '', full_name: target.full_name ?? '', email: target.email ?? '' });
   }
   function toggle(list: string[], value: string, on: boolean) { return on ? [...list, value] : list.filter(item => item !== value); }
 
@@ -67,6 +68,9 @@ export function UsersPage({ identity }: { identity: Identity }) {
         const created = await request<{ user: ManagedUser; temporary_password: string }>('/admin/users', { method: 'POST', headers: actionHeaders(identity), body: JSON.stringify(userPayload(draft, false)) });
         setCopied(false); setSecret({ username: created.user.username, password: created.temporary_password, chosen: Boolean(draft.password) });
       } else {
+        if ((draft.full_name ?? '') !== (editing.full_name ?? '') || (draft.email ?? '') !== (editing.email ?? '')) {
+          await request<ManagedUser>(`/admin/users/${editing.id}/profile`, { method: 'PUT', headers: actionHeaders(identity), body: JSON.stringify({ full_name: draft.full_name ?? '', email: draft.email ?? '' }) });
+        }
         await request<ManagedUser>(`/admin/users/${editing.id}`, { method: 'PATCH', headers: actionHeaders(identity), body: JSON.stringify(userPayload(draft, true)) });
       }
       setEditing(null); setReload(value => value + 1);
@@ -107,9 +111,9 @@ export function UsersPage({ identity }: { identity: Identity }) {
     {error && <p role="alert" className="error-banner">{error}</p>}
     {owner && <div className="toolbar"><button className="primary" onClick={() => open('new')} disabled={busy}>New user</button></div>}
     {loading ? <p role="status">Loading users…</p> : <div className="panel table-scroll"><table>
-      <thead><tr><th>Username</th><th>Roles</th><th>Facilities</th><th>Status</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th>User</th><th>Roles</th><th>Facilities</th><th>Status</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
       <tbody>{users.map(user => <tr key={user.id}>
-        <td>{user.username}{user.username === identity.username ? ' (you)' : ''}</td>
+        <td><strong>{user.full_name || user.username}</strong>{user.username === identity.username ? ' (you)' : ''}<span className="cell-note">{user.full_name ? user.username : ''}{user.full_name && user.email ? ' · ' : ''}{user.email ?? ''}</span></td>
         <td>{describeRoles(user.roles)}</td>
         <td>{user.all_facilities ? 'All facilities' : user.facility_ids.map(facilityName).join(', ')}</td>
         <td>{user.active ? (user.password_change_required ? 'Must set password' : 'Active') : 'Inactive'}</td>
@@ -130,6 +134,8 @@ export function UsersPage({ identity }: { identity: Identity }) {
       <div className="panel-heading"><div><p className="eyebrow">{editing === 'new' ? 'New account' : 'Account access'}</p><h2 id="user-editor-title">{editing === 'new' ? 'New user' : editing.username}</h2></div><button onClick={() => setEditing(null)}>Close</button></div>
       <form className="record-form" onSubmit={submit}>
         {editing === 'new' && <label>Username<input required minLength={3} maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,99}" value={draft.username} onChange={event => setDraft({ ...draft, username: event.target.value })} /><span className="field-help">Lowercase letters, digits, dots, dashes or underscores.</span></label>}
+        <label>Full name (optional)<input autoComplete="off" maxLength={100} value={draft.full_name ?? ''} onChange={event => setDraft({ ...draft, full_name: event.target.value })} /></label>
+        <label>Email (optional)<input type="email" autoComplete="off" maxLength={254} value={draft.email ?? ''} onChange={event => setDraft({ ...draft, email: event.target.value })} /><span className="field-help">For reference only: ModuLoad sends no email.</span></label>
         <fieldset disabled={!owner}><legend>Roles</legend>{draft.roles.includes('OWNER') && <p className="field-help"><strong>Owner</strong> — moves only with “Make owner”.</p>}{assignableRoles.map(role => <label className="check-label" key={role}><input type="checkbox" checked={draft.roles.includes(role)} onChange={event => setDraft({ ...draft, roles: toggle(draft.roles, role, event.target.checked) })} />{roleLabels[role]}<span className="role-help">{roleHelp[role]}</span></label>)}{!owner && <p className="field-help">Only the account owner changes roles.</p>}</fieldset>
         <fieldset disabled={!owner}><legend>Facility access</legend>
           <label className="check-label"><input type="checkbox" checked={draft.all_facilities} onChange={event => setDraft({ ...draft, all_facilities: event.target.checked, facility_ids: [] })} />All facilities, including ones added later</label>
@@ -138,7 +144,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
         </fieldset>
         {editing === 'new' && <label>First password (optional)<input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} maxLength={1024} value={draft.password} onChange={event => setDraft({ ...draft, password: event.target.value })} /><span className="field-help">At least {MIN_PASSWORD} characters, or leave empty to generate one. The user changes it at first sign-in.</span></label>}
         {editing !== 'new' && <label className="check-label"><input type="checkbox" checked={draft.active} onChange={event => setDraft({ ...draft, active: event.target.checked })} />Account active</label>}
-        <div className="form-actions"><button className="primary" disabled={busy || draft.roles.length === 0 || (!draft.all_facilities && draft.facility_ids.length === 0)}>{busy ? 'Saving…' : editing === 'new' ? 'Create user' : 'Save access'}</button></div>
+        <div className="form-actions"><button className="primary" disabled={busy || draft.roles.length === 0 || (!draft.all_facilities && draft.facility_ids.length === 0)}>{busy ? 'Saving…' : editing === 'new' ? 'Create user' : 'Save changes'}</button></div>
       </form>
     </section>}
   </>;
