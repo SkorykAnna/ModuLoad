@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type RecordData } from '../api/client';
-import { zoneAbbr, zoneLabel } from '../app/timeZone';
+import { formatIn, zoneLabel } from '../app/timeZone';
 import type { ShipmentDetail } from './shipmentModel';
 
 type Stop = ShipmentDetail['stops'][number];
@@ -65,7 +65,7 @@ export function StopConfirmations({ shipment, identity, writable, blocked, names
           const allowed = writable && !blocked && CAN_CONFIRM[shipment.status]?.[stop.stop_type];
           return [<tr key={stop.id}>
             <td><strong>{stop.sequence}. {stop.stop_type === 'PICKUP' ? 'Pickup' : 'Delivery'}</strong><small>{place(stop)}</small></td>
-            <td>{done ? <span className="confirmed">✓ {done.event === 'PICKED_UP' ? 'Picked up' : 'Delivered'} {done.local_time.replace('T', ' ')} <small>{zoneAbbr(done.timezone, new Date(done.occurred_at))}</small></span> : <span className="muted">Not confirmed</span>}</td>
+            <td>{done ? <span className="confirmed">✓ {done.event === 'PICKED_UP' ? 'Picked up' : 'Delivered'} {formatIn(done.occurred_at, done.timezone)}</span> : <span className="muted">Not confirmed</span>}</td>
             <td>{stop.stop_type === 'DELIVERY' ? (done?.pod_reference ?? <span className="muted">—</span>) : ''}</td>
             <td>{allowed && open !== stop.id && <button type="button" onClick={() => start(stop)}>{done ? 'Edit' : stop.stop_type === 'PICKUP' ? 'Confirm pickup' : 'Confirm delivery'}</button>}</td>
           </tr>,

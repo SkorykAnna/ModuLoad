@@ -20,7 +20,9 @@ describe('facility and display time zones', () => {
     expect(offsetMinutes('America/Chicago', new Date('2027-01-14T12:00:00Z'))).toBe(-360);
   });
   it('shows times with the zone short name', () => {
-    expect(formatIn('2027-01-14T14:00:00Z', 'America/Chicago')).toMatch(/08:00 CST$/);
+    expect(formatIn('2027-01-14T14:00:00Z', 'America/Chicago')).toBe('Jan 14, 8:00 AM CST');
+    expect(formatIn('2027-01-14T21:30:00Z', 'America/Chicago', 'time')).toBe('3:30 PM CST');
+    expect(formatIn('2027-01-14T14:00:00Z', 'Europe/Kyiv')).toBe('Jan 14, 16:00 GMT+2');
     expect(zoneAbbr('America/New_York', new Date('2027-07-01T12:00:00Z'))).toBe('EDT');
     expect(formatIn(null, 'UTC')).toBe('—');
     expect(addDays('2027-03-13', 1)).toBe('2027-03-14');

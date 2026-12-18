@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { actionHeaders, ApiError, errorMessage, request, type Identity, type Kind } from '../api/client';
 import { Dashboard } from '../components/Dashboard';
 import { HealthPanel } from '../components/HealthPanel';
@@ -16,6 +16,7 @@ import { applyTheme, cachedPreference, useTheme, type ThemePreference } from './
 import { directoryLabels, labels, navigate, useRoute, type DirectoryView } from './navigation';
 import { DirectoryPage } from '../components/DirectoryPage';
 import { HeaderClock } from '../components/HeaderClock';
+import { Sidebar } from '../components/Sidebar';
 
 function Overview({ identity }: { identity: Identity }) {
   const [counts, setCounts] = useState<Record<Kind, number> | null>(null);
@@ -44,6 +45,8 @@ export function App() {
   const route = useRoute();
   const [pending, setPending] = useState(0);
   const [toast, setToast] = useState('');
+  const [navOpen, setNavOpen] = useState(false);
+  const closeNav = useCallback(() => setNavOpen(false), []);
   useEffect(() => {
     if (!identity || (!isAdmin(identity) && !changesNeedApproval(identity))) return;
     const controller = new AbortController();
@@ -95,8 +98,8 @@ export function App() {
   let content;
   if (route.page === 'overview') content = <Overview identity={identity} />;
   else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
-  else if (['shipments', 'trips', 'local-schedule'].includes(route.page) && !canRead(identity, 'shipments')) content = <p role="alert" className="error-banner">Your role does not work with freight. Use the directories for drivers and the fleet.</p>;
-  else if (route.page === 'warehouse' && !canRead(identity, 'warehouse')) content = <p role="alert" className="error-banner">Your role does not work with the warehouse.</p>;
+  else if (['shipments', 'trips', 'local-schedule'].includes(route.page) && !freight) content = <p role="alert" className="error-banner">Your role does not work with freight. Use the directories for drivers and the fleet.</p>;
+  else if (route.page === 'warehouse' && !storage) content = <p role="alert" className="error-banner">Your role does not work with the warehouse.</p>;
   else if (route.page === 'approvals') content = <ApprovalsPage identity={identity} onCount={setPending} />;
   else if (route.page === 'local-schedule') content = <LocalSchedule route={route} identity={identity} />;
   else if (route.page === 'warehouse') content = <WarehousePage route={route} identity={identity} />;
@@ -107,9 +110,8 @@ export function App() {
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page as Kind} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <aside className="sidebar"><a href="#/overview" className="brand-link" aria-label="ModuLoad home" onClick={event => { event.preventDefault(); navigate('overview'); }}><Brand /></a>
-      <nav aria-label="Main navigation"><button className={route.page === 'overview' ? 'nav-active nav-button' : 'nav-button'} onClick={() => navigate('overview')}>Overview</button>{(freight || storage) && <p className="nav-caption">Operations</p>}{freight && <><button className={`nav-button ${route.page === 'shipments' ? 'nav-active' : ''}`} onClick={() => navigate('shipments')}>Shipments</button><button className={`nav-button ${route.page === 'trips' ? 'nav-active' : ''}`} onClick={() => navigate('trips')}>Trips</button><button className={`nav-button ${route.page === 'local-schedule' ? 'nav-active' : ''}`} onClick={() => navigate('local-schedule')}>Local Schedule</button></>}{storage && <button className={`nav-button ${route.page === 'warehouse' ? 'nav-active' : ''}`} onClick={() => navigate('warehouse')}>Warehouse</button>}<p className="nav-caption">Directories</p>{(Object.entries(directoryLabels) as [DirectoryView, string][]).map(([view, label]) => <button key={view} className={`nav-button ${route.page === view ? 'nav-active' : ''}`} onClick={() => navigate(view)}>{label}</button>)}<details className="planned-modules settings-group" open={(Object.keys(labels) as string[]).includes(route.page)}><summary className="nav-caption">Settings &amp; all records</summary>{(Object.entries(labels) as [Kind, string][]).map(([kind, label]) => <button key={kind} className={`nav-button ${route.page === kind ? 'nav-active' : ''}`} onClick={() => navigate(kind)}>{kind === 'equipment-profiles' ? label : `All ${label.toLowerCase()}`}</button>)}</details>{admin && <><p className="nav-caption">Administration</p><button className={`nav-button ${route.page === 'approvals' ? 'nav-active' : ''}`} onClick={() => navigate('approvals')}>Approvals{pending > 0 && <span className="nav-count" aria-label={`${pending} waiting`}>{pending}</span>}</button><button className={`nav-button ${route.page === 'users' ? 'nav-active' : ''}`} onClick={() => navigate('users')}>Users</button></>}{!admin && changesNeedApproval(identity) && <><p className="nav-caption">Requests</p><button className={`nav-button ${route.page === 'approvals' ? 'nav-active' : ''}`} onClick={() => navigate('approvals')}>My requests{pending > 0 && <span className="nav-count" aria-label={`${pending} waiting`}>{pending}</span>}</button></>}<details className="planned-modules"><summary className="nav-caption">Planned workflows</summary><ul className="module-list">{['Outbound Planning', 'Finance', 'Imports'].map(name => <li key={name}><span>{name}</span><span className="planned">Planned</span></li>)}</ul></details></nav><p className="sidebar-note">Synthetic demo data<br />Local workspace only</p></aside>
-    <div className="workspace"><header className="topbar"><div><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><HeaderClock /><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
+    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} />
+    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><HeaderClock /><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
       <main id="main" tabIndex={-1}>{toast && <div className="notice approval-toast" role="status"><span>{toast}</span><button onClick={() => setToast('')}>Close</button></div>}{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
   </div>;
 }

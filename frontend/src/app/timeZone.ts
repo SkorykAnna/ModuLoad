@@ -69,10 +69,19 @@ export function zoneLabel(zone: string): string {
   return named ? `${named} (${zoneAbbr(zone)})` : `${city} (${zoneAbbr(zone)})`;
 }
 
-const FORMATS: Record<'datetime' | 'date' | 'time', Intl.DateTimeFormatOptions> = {
-  datetime: { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false },
-  date: { year: 'numeric', month: 'short', day: 'numeric' },
-  time: { hour: '2-digit', minute: '2-digit', hour12: false },
+/** US zones read the clock in 12 hours with AM / PM; elsewhere 24 hours. */
+export function twelveHour(zone: string): boolean {
+  return zone.startsWith('America/') || zone.startsWith('US/') || zone === 'Pacific/Honolulu';
+}
+
+function clockFormat(zone: string): Intl.DateTimeFormatOptions {
+  return twelveHour(zone) ? { hour: 'numeric', minute: '2-digit', hour12: true } : { hour: '2-digit', minute: '2-digit', hour12: false };
+}
+
+const FORMATS: Record<'datetime' | 'date' | 'time', (zone: string) => Intl.DateTimeFormatOptions> = {
+  datetime: zone => ({ month: 'short', day: 'numeric', ...clockFormat(zone) }),
+  date: () => ({ year: 'numeric', month: 'short', day: 'numeric' }),
+  time: zone => clockFormat(zone),
 };
 
 /** An instant shown in a zone, with the zone's short name: "Jan 14, 08:00 CST". */
@@ -80,7 +89,8 @@ export function formatIn(iso: string | null | undefined, zone: string, style: ke
   if (!iso) return '—';
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '—';
-  const text = new Intl.DateTimeFormat('en-US', { ...FORMATS[style], timeZone: validZone(zone) ? zone : 'UTC' }).format(at);
+  const shown = validZone(zone) ? zone : 'UTC';
+  const text = new Intl.DateTimeFormat('en-US', { ...FORMATS[style](shown), timeZone: shown }).format(at);
   return withZone && style !== 'date' ? `${text} ${zoneAbbr(zone, at)}` : text;
 }
 
