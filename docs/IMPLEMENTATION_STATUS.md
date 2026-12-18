@@ -8,8 +8,8 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 
 | Place | State (2026-12-17) |
 |---|---|
-| `main` (GitHub) → https://moduload.vercel.app | R0–R6 and shipment documents merged, production deployment READY, `/api/v1/health/ready` = 200 |
-| hosted database (Supabase) | revision **`0019_documents`** (`0020_roles` is applied before the roles merge); RLS on every public table |
+| `main` (GitHub) → https://moduload.vercel.app | R0–R6, documents, time zones, roles and approvals merged; production deployment READY, `/api/v1/health/ready` = 200 |
+| hosted database (Supabase) | revision **`0020_roles`**: migrations 0015–0020 applied before their merges; demo.admin is the owner; RLS on every public table |
 | hosted demo data | `resource-demo-v1` loaded with `.local/seed_hosted.py` (verify: 66 fixtures, none missing or edited) |
 | the owner's Windows copy | on `main`; the earlier uncommitted R6 draft is kept in `git stash`; `.local/update_local.py` migrates the local database and reloads the demo pack |
 
