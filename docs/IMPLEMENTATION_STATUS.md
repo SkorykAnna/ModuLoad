@@ -117,6 +117,10 @@ lint, typecheck, **46 vitest tests**, build; Edge E2E: operations and navigation
 Decision: [ADR 0024](decisions/0024-menu-under-the-logo.md). No side column: the logo opens
 the menu; it can be pinned as a bar under the header (per browser). Frontend only, no migration.
 
+Checks on branch `topnav`: frontend lint, typecheck, **58 vitest tests**, build; Edge E2E
+**3 passed** (pages opened through the logo menu); screenshots at 1440, 1100 and 390 px,
+light and dark, open, pinned and phone — no horizontal overflow.
+
 ## Account menu and user profile (2026-12-18)
 
 Decision: [ADR 0023](decisions/0023-account-menu-and-profile.md). Migration `0021_user_profile`

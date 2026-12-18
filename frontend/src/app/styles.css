@@ -524,7 +524,7 @@ tr.row-selected td { background: var(--ml-primary-soft); }
 .bar-popover hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--ml-border); }
 .bar-unpin { margin-left: auto; display: inline-grid; place-items: center; padding: 6px; border: 0; background: transparent; color: var(--ml-muted); }
 .bar-unpin:hover:enabled { color: var(--ml-text); background: var(--ml-surface-2); }
-@media (max-width: 1200px) {
+@media (max-width: 960px) {
   .bar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .bar-item { padding: 0 10px; }
 }
