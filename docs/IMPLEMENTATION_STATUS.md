@@ -119,8 +119,13 @@ Decision: [ADR 0023](decisions/0023-account-menu-and-profile.md). Migration `002
 
 | Requirement | Evidence | Result |
 |---|---|---|
-| Own name and email saved and normalized; bad email refused; blank clears; CSRF required; owner sets another user's profile and at creation | `test_roles.py::test_profile_name_and_email` | see checks below |
-| Avatar menu with name, email, roles, Profile and password, Sign out; Escape closes; icon theme buttons | `frontend/tests/account.test.tsx` | see checks below |
+| Own name and email saved and normalized; bad email refused; blank clears; CSRF required; owner sets another user's profile and at creation | `test_roles.py::test_profile_name_and_email` | Passed |
+| Avatar menu with name, email, roles, Profile and password, Sign out; Escape closes; icon theme buttons | `frontend/tests/account.test.tsx` | Passed |
+
+Checks on branch `topbar`: ruff, ruff format, mypy clean; migrations up / check / down to
+`0020_roles` / up; **134 backend tests passed**; frontend lint, typecheck, **57 vitest tests**,
+build; Edge E2E **3 passed** (sign-in now confirmed through the account menu); screenshots at
+1440, 1280, 820 and 390 px in light and dark, no horizontal overflow.
 
 ## Roles and approvals (2026-12-18)
 
