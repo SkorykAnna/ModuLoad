@@ -111,9 +111,26 @@ def test_direct_receipt_first_blocks_legs_trips_and_quantity_edits(workspace):
     full = client.get(f"/api/v1/shipments/{sid('S09')}").json()
     lines = shipment_input(full)["cargo_lines"]
     edited = put_shipment(client, headers, full, cargo_lines=[{**lines[0], "quantity": "5"}])
-    assert edited.status_code == 409 and edited.json()["code"] == "QUANTITY_COMMITTED"
-    same = put_shipment(client, headers, full)  # 6 still covers the 6 promised: allowed
-    assert same.status_code == 200, same.text
+    assert edited.status_code == 409 and edited.json()["code"] == "CARGO_IN_USE"
+
+
+def test_quantity_cannot_drop_below_a_trip_promise(workspace):
+    client, sessions = workspace
+    plan, as_of = build(date(2030, 1, 7))
+    with sessions() as session:
+        run(session, plan, date(2030, 1, 7), as_of)
+        session.commit()
+    headers = login(client)
+    t = trip(client, headers)
+    saved = put_plan(client, headers, t["id"], t["version"], ["F03", "F04"],
+                     [direct(client, "S03", 0, 1, "2")])  # fmt: skip
+    assert saved.status_code == 200, saved.text
+    full = client.get(f"/api/v1/shipments/{sid('S03')}").json()
+    lines = shipment_input(full)["cargo_lines"]
+    less = put_shipment(client, headers, full, cargo_lines=[{**lines[0], "quantity": "1"}])
+    assert less.status_code == 409 and less.json()["code"] == "QUANTITY_COMMITTED"
+    more = put_shipment(client, headers, full, cargo_lines=[{**lines[0], "quantity": "3"}])
+    assert more.status_code == 200, more.text
 
 
 def test_transfer_between_warehouses_moves_stock_instead_of_copying_it(workspace):

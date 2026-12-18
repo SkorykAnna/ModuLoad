@@ -959,11 +959,13 @@ def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspac
     assigned = client.patch(
         f"/api/v1/trips/{trip_id}", headers=headers, json={"version": version, "driver_id": company}
     ).json()
-    dispatched = client.patch(
+    dispatch = client.patch(
         f"/api/v1/trips/{trip_id}",
         headers=headers,
         json={"version": assigned["version"], "status": "DISPATCHED"},
-    ).json()
+    )
+    assert dispatch.status_code == 200, dispatch.text
+    dispatched = dispatch.json()
     assert dispatched["status"] == "DISPATCHED"
     swap = client.patch(
         f"/api/v1/trips/{trip_id}",
