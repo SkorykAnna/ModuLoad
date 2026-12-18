@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
 from app.crews import IdempotencyKey, Strict, audit, aware
+from app.custody import lock_cargo, require_origin_quantity
 from app.db.directory_models import SiteProfile
 from app.db.inventory_models import (
     HU_NUMBERS,
@@ -55,6 +56,9 @@ class ReceiptInput(Strict):
     cargo_line_id: UUID
     shipment_id: UUID
     leg_id: UUID | None = None
+    # A trip allocation delivered to this site; a receipt names a leg, an allocation or neither
+    # (DIRECT: freight that reached the dock outside our tracked transport).
+    allocation_id: UUID | None = None
     quantity: Decimal = Field(gt=0, le=1000000, decimal_places=2)
     damaged_quantity: Decimal = Field(default=ZERO, ge=0, le=1000000, decimal_places=2)
     bin: str | None = Field(default=None, max_length=40)
@@ -65,6 +69,8 @@ class ReceiptInput(Strict):
     def damaged_within(self) -> "ReceiptInput":
         if self.damaged_quantity > self.quantity:
             raise ValueError("Damaged quantity cannot exceed the received quantity.")
+        if self.leg_id and self.allocation_id:
+            raise ValueError("Receive against a local leg or a trip allocation, not both.")
         return self
 
 
@@ -384,6 +390,7 @@ def expected_inbound(
         items.append(
             {
                 "leg_id": str(leg.id),
+                "allocation_id": None,
                 "task_id": str(task.id),
                 "task_title": task.title,
                 "task_state": task.state,
@@ -400,7 +407,78 @@ def expected_inbound(
                 "not_picked_up": qty(not_picked),
             }
         )
+    items.extend(trip_deliveries(session, principal, facility_id))
     return {"items": items, "total": len(items)}
+
+
+def trip_deliveries(
+    session: Session, principal: Principal, facility_id: UUID
+) -> list[dict[str, Any]]:
+    """Trip freight delivered to this site and not received yet (ADR 0025)."""
+    from app.db.execution_models import TripFreightEvent
+    from app.db.plan_models import TripAllocation, TripStop
+    from app.db.trip_models import Trip
+
+    rows = session.execute(
+        select(TripAllocation, Trip, Shipment.internal_ref, CargoLine)
+        .join(TripStop, TripStop.id == TripAllocation.delivery_stop_id)
+        .join(Trip, Trip.id == TripAllocation.trip_id)
+        .join(Shipment, Shipment.id == TripAllocation.shipment_id)
+        .join(CargoLine, CargoLine.id == TripAllocation.cargo_line_id)
+        .where(
+            TripAllocation.organization_id == principal.organization_id,
+            TripStop.location_id == facility_id,
+        )
+        .order_by(Trip.trip_number, TripAllocation.id)
+    ).all()
+    ids = [row[0].id for row in rows]
+    if not ids:
+        return []
+    delivered = dict(
+        session.execute(
+            select(TripFreightEvent.allocation_id, func.sum(TripFreightEvent.quantity))
+            .where(TripFreightEvent.allocation_id.in_(ids), TripFreightEvent.kind == "DELIVER")
+            .group_by(TripFreightEvent.allocation_id)
+        )
+        .tuples()
+        .all()
+    )
+    received = dict(
+        session.execute(
+            select(WarehouseReceipt.allocation_id, func.sum(WarehouseReceipt.quantity))
+            .where(WarehouseReceipt.allocation_id.in_(ids), WarehouseReceipt.source == "TRIP")
+            .group_by(WarehouseReceipt.allocation_id)
+        )
+        .tuples()
+        .all()
+    )
+    items = []
+    for allocation, trip, reference, cargo in rows:
+        done_here = Decimal(delivered.get(allocation.id) or 0)
+        taken = Decimal(received.get(allocation.id) or 0)
+        if done_here - taken <= 0:
+            continue
+        items.append(
+            {
+                "leg_id": None,
+                "allocation_id": str(allocation.id),
+                "task_id": str(trip.id),
+                "task_title": f"Trip {trip.trip_number}",
+                "task_state": trip.status,
+                "planned_end": None,
+                "shipment_id": str(allocation.shipment_id),
+                "shipment_ref": reference,
+                "cargo_line_id": str(cargo.id),
+                "commodity": cargo.commodity,
+                "quantity_unit": cargo.quantity_unit,
+                "expected": qty(allocation.quantity),
+                "picked": qty(done_here),
+                "received": qty(taken),
+                "ready_to_receive": qty(done_here - taken),
+                "not_picked_up": qty(Decimal(0)),
+            }
+        )
+    return items
 
 
 @router.get("/inventory")
@@ -460,25 +538,24 @@ def receive(
     session: Database,
     key: IdempotencyKey,
 ) -> dict[str, Any]:
+    need_writer(principal)
+    # Access is checked before a stored response can be replayed (current role and scope).
+    facility_for(session, principal, payload.facility_id)
     fingerprint, stored = start_command(
         session, principal, request, key, payload.model_dump(mode="json")
     )
     if stored is not None:
-        return dict(stored)
-    facility_for(session, principal, payload.facility_id)
+        return replayed_unit(session, principal, stored)
     received_at = actual_time(payload.received_at)
-    cargo = session.scalar(
-        select(CargoLine)
-        .where(
-            CargoLine.id == payload.cargo_line_id,
-            CargoLine.shipment_id == payload.shipment_id,
-            CargoLine.organization_id == principal.organization_id,
-        )
-        .with_for_update()
+    # The cargo row is locked first: legs, trip plans and other receipts of this cargo wait.
+    cargo = lock_cargo(session, principal.organization_id, [payload.cargo_line_id]).get(
+        payload.cargo_line_id
     )
-    if cargo is None:
+    if cargo is None or cargo.shipment_id != payload.shipment_id:
         raise ApiError(422, "CARGO_INVALID", "Choose a cargo line of this shipment.")
+    source = "DIRECT"
     if payload.leg_id:
+        source = "LEG"
         leg = session.scalar(
             select(TransportLeg)
             .where(
@@ -499,28 +576,30 @@ def receive(
                 f"Only {qty(p['picked'] - p['received'])} picked-up {cargo.quantity_unit} on this "
                 "leg wait for receiving. Record the actual pickup first.",
             )
-    else:
-        if cargo.quantity is None:
-            raise ApiError(
-                422, "QUANTITY_UNKNOWN", "Confirm the cargo quantity on the shipment first."
-            )
-        already = session.scalar(
-            select(func.coalesce(func.sum(WarehouseReceipt.quantity), 0)).where(
-                WarehouseReceipt.cargo_line_id == cargo.id
-            )
-        )
-        if Decimal(already or 0) + payload.quantity > cargo.quantity:
+    elif payload.allocation_id:
+        source = "TRIP"
+        waiting = trip_delivery_waiting(session, principal, payload.allocation_id, cargo)
+        if waiting.get("facility_id") != payload.facility_id:
+            raise ApiError(422, "ALLOCATION_INVALID", "This trip freight goes to another site.")
+        if payload.quantity > waiting["quantity"]:
             raise ApiError(
                 409,
-                "QUANTITY_EXCEEDED",
-                "More would be received than the shipment carries. Record a discrepancy.",
+                "NOT_DELIVERED",
+                f"Only {qty(waiting['quantity'])} {cargo.quantity_unit} delivered here by this "
+                "trip wait for receiving. Record the trip delivery first.",
             )
+    else:
+        # Freight from outside our tracked transport: it must still be at the shipper and not
+        # promised to a local leg, a trip or another direct receipt.
+        require_origin_quantity(session, cargo, payload.quantity)
     receipt = WarehouseReceipt(
         organization_id=principal.organization_id,
         facility_id=payload.facility_id,
         shipment_id=payload.shipment_id,
         cargo_line_id=cargo.id,
         leg_id=payload.leg_id,
+        allocation_id=payload.allocation_id,
+        source=source,
         quantity=payload.quantity,
         damaged_quantity=payload.damaged_quantity,
         quantity_unit=cargo.quantity_unit,
@@ -559,6 +638,51 @@ def receive(
     return done(session, principal, unit, "RECEIVE", key, fingerprint)
 
 
+def trip_delivery_waiting(
+    session: Session, principal: Principal, allocation_id: UUID, cargo: CargoLine
+) -> dict[str, Any]:
+    """Freight a trip delivered to one of our sites that has not been received there yet."""
+    from app.db.execution_models import TripFreightEvent
+    from app.db.plan_models import TripAllocation, TripStop
+    from app.db.trip_models import Trip
+
+    allocation = session.scalar(
+        select(TripAllocation).where(
+            TripAllocation.id == allocation_id,
+            TripAllocation.organization_id == principal.organization_id,
+        )
+    )
+    if allocation is None or allocation.cargo_line_id != cargo.id:
+        raise ApiError(422, "ALLOCATION_INVALID", "This trip freight is not the chosen cargo.")
+    # Serialize with freight events of the same trip.
+    session.scalar(select(Trip.id).where(Trip.id == allocation.trip_id).with_for_update())
+    site = session.scalar(
+        select(TripStop.location_id).where(TripStop.id == allocation.delivery_stop_id)
+    )
+    delivered = session.scalar(
+        select(func.coalesce(func.sum(TripFreightEvent.quantity), 0)).where(
+            TripFreightEvent.allocation_id == allocation.id, TripFreightEvent.kind == "DELIVER"
+        )
+    )
+    received = session.scalar(
+        select(func.coalesce(func.sum(WarehouseReceipt.quantity), 0)).where(
+            WarehouseReceipt.allocation_id == allocation.id, WarehouseReceipt.source == "TRIP"
+        )
+    )
+    return {
+        "facility_id": site,
+        "quantity": Decimal(delivered or 0) - Decimal(received or 0),
+        "delivered": Decimal(delivered or 0),
+        "received": Decimal(received or 0),
+    }
+
+
+def replayed_unit(session: Session, principal: Principal, stored: Any) -> dict[str, Any]:
+    """A repeated command shows the unit as the caller may see it now, not a stored copy."""
+    unit_id = UUID(str(dict(stored)["id"]))
+    return unit_detail(session, unit_for(session, principal, unit_id))
+
+
 @router.post("/units/{unit_id}/movements", status_code=201)
 def move(
     unit_id: UUID,
@@ -568,11 +692,13 @@ def move(
     session: Database,
     key: IdempotencyKey,
 ) -> dict[str, Any]:
+    need_writer(principal)
+    unit_for(session, principal, unit_id)  # current scope, before any replay
     fingerprint, stored = start_command(
         session, principal, request, key, payload.model_dump(mode="json")
     )
     if stored is not None:
-        return dict(stored)
+        return replayed_unit(session, principal, stored)
     unit = unit_for(session, principal, unit_id, lock=True)
     if unit.version != payload.version:
         raise ApiError(409, "STALE_VERSION", "This unit changed. Reload it before saving.")
@@ -627,11 +753,13 @@ def reserve(
     session: Database,
     key: IdempotencyKey,
 ) -> dict[str, Any]:
+    need_writer(principal)
+    unit_for(session, principal, unit_id)  # current scope, before any replay
     fingerprint, stored = start_command(
         session, principal, request, key, payload.model_dump(mode="json")
     )
     if stored is not None:
-        return dict(stored)
+        return replayed_unit(session, principal, stored)
     unit = unit_for(session, principal, unit_id, lock=True)
     available = balances(session, [unit.id])[unit.id]["available"]
     if payload.quantity > available:
@@ -667,7 +795,7 @@ def release(
         session, principal, request, key, payload.model_dump(mode="json")
     )
     if stored is not None:
-        return dict(stored)
+        return replayed_unit(session, principal, stored)
     reservation = session.scalar(
         select(InventoryReservation).where(
             InventoryReservation.id == reservation_id,

@@ -36,6 +36,7 @@ from app.db.reference_models import AuditEvent, Driver, Party, Vehicle
 from app.db.session import Database
 from app.errors import ApiError
 from app.permissions import can_write
+from app.scheduling import lock_schedule
 
 router = APIRouter(prefix="/api/v1", tags=["Resources"])
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -942,6 +943,7 @@ def coupling_at(session: Session, vehicle: Vehicle, as_of: datetime) -> dict[str
 @router.post("/resources/couplings", status_code=201)
 def couple(payload: CouplingInput, principal: Writer, session: Database) -> dict[str, Any]:
     need_writer(principal)
+    lock_schedule(session, principal.organization_id)  # a dispatch reads couplings (ADR 0025)
     tractor = load(session, principal, Vehicle, payload.tractor_id)
     trailer = load(session, principal, Vehicle, payload.trailer_id)
     if tractor.category != "TRACTOR" or trailer.category != "TRAILER":
@@ -974,6 +976,7 @@ def uncouple(
     coupling_id: UUID, payload: EndInput, principal: Writer, session: Database
 ) -> dict[str, Any]:
     need_writer(principal)
+    lock_schedule(session, principal.organization_id)  # a dispatch reads couplings (ADR 0025)
     item = session.scalar(
         select(VehicleCoupling)
         .where(

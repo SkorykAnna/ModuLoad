@@ -55,3 +55,80 @@ def test_fresh_migration_constraints_and_metadata():
                 transaction.rollback()  # No persistent test schema/data, no database reset.
     finally:
         engine.dispose()
+
+
+TABLES_SQL = text(
+    "SELECT c.relname, c.relrowsecurity FROM pg_class c "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') ORDER BY 1"
+)
+
+
+@pytest.mark.postgres
+def test_every_table_has_row_level_security_and_no_api_grants():
+    """ADR 0007 on a fresh chain and on an upgrade from 0021, checked in the catalog."""
+    url = os.environ.get("TMS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TMS_TEST_DATABASE_URL not set; real PostgreSQL gate NOT verified")
+    Settings(_env_file=None, database_url=SecretStr(url), demo_mode=True)
+    engine = create_engine(url, connect_args={"connect_timeout": 3})
+    try:
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                schema = f"test_{uuid4().hex}"
+                connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+                connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+                config.attributes["connection"] = connection
+                # An existing database at 0021 has the gap this revision closes.
+                command.upgrade(config, "0021_user_profile")
+                before = dict(connection.execute(TABLES_SQL).tuples().all())
+                open_tables = {name for name, protected in before.items() if not protected}
+                assert {"contact_methods", "driver_credentials"} <= open_tables
+                command.upgrade(config, "head")
+                command.upgrade(config, "head")  # repeat is a no-op
+                after = dict(connection.execute(TABLES_SQL).tuples().all())
+                assert set(after) == {*Base.metadata.tables, "alembic_version"}
+                assert [name for name, protected in after.items() if not protected] == []
+                api_roles = connection.scalars(
+                    text("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+                ).all()
+                for role in api_roles:  # only where the Supabase roles exist
+                    granted = connection.scalars(
+                        text(
+                            "SELECT c.relname FROM pg_class c "
+                            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                            "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND "
+                            "has_table_privilege(:role, c.oid, "
+                            "'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"
+                        ),
+                        {"role": role},
+                    ).all()
+                    assert granted == [], f"{role} keeps privileges on {granted}"
+                # RLS without policies hides every row from a role that is not the owner.
+                can_create_role = connection.scalar(
+                    text(
+                        "SELECT rolsuper OR rolcreaterole FROM pg_roles "
+                        "WHERE rolname = current_user"
+                    )
+                )
+                if can_create_role:
+                    probe = f"tms_rls_probe_{uuid4().hex[:12]}"
+                    connection.execute(text(f'CREATE ROLE "{probe}" NOLOGIN'))
+                    connection.execute(text(f'GRANT USAGE ON SCHEMA "{schema}" TO "{probe}"'))
+                    connection.execute(text(f'GRANT SELECT ON organizations TO "{probe}"'))
+                    connection.execute(
+                        insert(Organization).values(
+                            id=uuid4(), name="Synthetic RLS Org", timezone="America/Chicago"
+                        )
+                    )
+                    connection.execute(text(f'SET LOCAL ROLE "{probe}"'))
+                    assert connection.scalar(text("SELECT count(*) FROM organizations")) == 0
+                    connection.execute(text("RESET ROLE"))
+                    # The owner (the backend role) still reads and writes normally.
+                    assert connection.scalar(text("SELECT count(*) FROM organizations")) >= 1
+            finally:
+                transaction.rollback()  # the probe role and schema disappear with the rollback
+    finally:
+        engine.dispose()

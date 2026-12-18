@@ -410,7 +410,7 @@ def geometry(lines: list[CargoLine], unit: Vehicle) -> dict[str, Any]:
 
 def resource_check(
     session: Session,
-    principal: Principal,
+    principal: Principal | None,
     shipment: Shipment,
     assignment: CarrierAssignment | None,
     at: datetime,

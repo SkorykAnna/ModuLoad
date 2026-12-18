@@ -4,7 +4,7 @@ from sqlalchemy import Engine, create_engine, event, text
 
 from app.config import Settings
 
-SCHEMA_REVISION = "0021_user_profile"
+SCHEMA_REVISION = "0023_custody_sources"
 
 
 def build_engine(settings: Settings) -> Engine | None:

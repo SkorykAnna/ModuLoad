@@ -5,7 +5,7 @@ Master spec FR-04 / §5.3:
 - Warehouse freight comes from a handling unit through an inventory reservation, so one unit
   can never be promised to two trips beyond its stock.
 - En-route freight is picked up at the shipment's own pickup site; the same cargo can never be
-  committed twice (other trips, local legs and direct receipts are counted).
+  committed twice (other trips, local legs and direct receipts are counted, app/custody.py).
 - Capacity is checked on every segment between consecutive stops: a delivery frees space that
   the next pickup can use.
 - Save keeps an incomplete draft. Publish requires the hard constraints and freezes an immutable
@@ -19,26 +19,25 @@ from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, Principal, Writer
 from app.crews import Strict, aware
-from app.db.directory_models import SiteProfile
-from app.db.inventory_models import HandlingUnit, InventoryReservation, WarehouseReceipt
-from app.db.operation_models import LocalTask, TaskEvent, TransportLeg
+from app.custody import lock_cargo, require_origin_quantity, reserve_from_unit, storage_sites
+from app.db.inventory_models import HandlingUnit, InventoryReservation
 from app.db.plan_models import TripAllocation, TripPlanRevision, TripStop
 from app.db.reference_models import Location, Vehicle
 from app.db.session import Database
 from app.db.shipment_models import CargoLine, Shipment, ShipmentStop
 from app.db.trip_models import Trip
+from app.dispatch_rules import consolidation_blockers, requirement_blockers, split_blockers
 from app.errors import ApiError
-from app.permissions import facility_allowed
 from app.scenarios import cargo_unit
 from app.shipments import writer_for_shipments
 from app.timezones import site_zone
 from app.trips import audit, trip_locked
-from app.warehouse import STORAGE, balances, qty
+from app.warehouse import qty
 
 router = APIRouter(prefix="/api/v1/trips", tags=["Trip plans"])
 OPEN_TRIPS = ("PLANNED", "DISPATCHED", "IN_PROGRESS")
@@ -83,54 +82,6 @@ def trip_for(session: Session, principal: Principal, trip_id: UUID) -> Trip:
     if trip is None:
         raise ApiError(404, "NOT_FOUND", "This trip is not available in your organization.")
     return trip
-
-
-def storage_sites(session: Session, location_ids: set[UUID]) -> set[UUID]:
-    if not location_ids:
-        return set()
-    rows = session.execute(
-        select(SiteProfile.location_id, SiteProfile.capabilities).where(
-            SiteProfile.location_id.in_(location_ids)
-        )
-    )
-    return {location for location, caps in rows if set(STORAGE) & set(caps)}
-
-
-def committed_elsewhere(session: Session, cargo: CargoLine, trip_id: UUID) -> Decimal:
-    """Cargo already promised outside this trip: other trips, local legs, direct receipts."""
-    trips = session.scalar(
-        select(func.coalesce(func.sum(TripAllocation.quantity), 0))
-        .join(Trip, Trip.id == TripAllocation.trip_id)
-        .where(
-            TripAllocation.cargo_line_id == cargo.id,
-            TripAllocation.unit_id.is_(None),
-            TripAllocation.trip_id != trip_id,
-            Trip.status.in_(OPEN_TRIPS + ("COMPLETED",)),
-        )
-    )
-    legs = Decimal(0)
-    for leg, state in session.execute(
-        select(TransportLeg, LocalTask.state)
-        .join(LocalTask, LocalTask.id == TransportLeg.task_id)
-        .where(TransportLeg.cargo_line_id == cargo.id, LocalTask.state != "CANCELLED")
-    ).tuples():
-        if state == "FAILED":
-            legs += Decimal(
-                session.scalar(
-                    select(func.coalesce(func.sum(TaskEvent.quantity), 0)).where(
-                        TaskEvent.leg_id == leg.id, TaskEvent.kind == "PICKUP"
-                    )
-                )
-                or 0
-            )
-        else:
-            legs += leg.expected_quantity
-    direct_receipts = session.scalar(
-        select(func.coalesce(func.sum(WarehouseReceipt.quantity), 0)).where(
-            WarehouseReceipt.cargo_line_id == cargo.id, WarehouseReceipt.leg_id.is_(None)
-        )
-    )
-    return Decimal(trips or 0) + legs + Decimal(direct_receipts or 0)
 
 
 def share(cargo: CargoLine, quantity: Decimal, total: Decimal | None) -> Decimal | None:
@@ -205,7 +156,10 @@ def plan_view(session: Session, trip: Trip) -> dict[str, Any]:
         blockers.append("Payload of the cargo unit is unknown.")
     rows = []
     loads = []
+    aboard_shipments: list[set[UUID]] = []
+    carried: dict[UUID, Decimal] = {}
     for a in allocations:
+        carried[a.cargo_line_id] = carried.get(a.cargo_line_id, Decimal(0)) + a.quantity
         line = cargo[a.cargo_line_id]
         weight = share(line, a.quantity, line.weight_lb)
         spots = share(line, a.quantity, line.floor_spots or line.pallets)
@@ -232,6 +186,13 @@ def plan_view(session: Session, trip: Trip) -> dict[str, Any]:
         )
     segments = []
     for k in range(max(len(stops) - 1, 0)):
+        aboard_shipments.append(
+            {
+                a.shipment_id
+                for a in allocations
+                if position[a.pickup_stop_id] <= k < position[a.delivery_stop_id]
+            }
+        )
         aboard = [load for load in loads if load[0] <= k < load[1]]
         weights = [w for _, _, w, _ in aboard]
         spot_values = [s for _, _, _, s in aboard]
@@ -260,6 +221,16 @@ def plan_view(session: Session, trip: Trip) -> dict[str, Any]:
                 "status": status,
             }
         )
+    # Permissions and hard requirements: the same rules dispatch applies again (ADR 0025).
+    shipments = {
+        row.id: row
+        for row in session.scalars(
+            select(Shipment).where(Shipment.id.in_({a.shipment_id for a in allocations} or {None}))
+        )
+    }
+    blockers += consolidation_blockers(aboard_shipments, shipments)
+    blockers += split_blockers(session, shipments, carried)
+    blockers += requirement_blockers(session, trip, shipments)
     if len(stops) < 2:
         blockers.append("A plan needs at least two stops.")
     if not allocations:
@@ -417,14 +388,8 @@ def save_plan(
     # ---- allocations: validate before writing anything
     storage = storage_sites(session, location_ids)
     cargo_ids = {a.cargo_line_id for a in payload.allocations}
-    cargo = {
-        row.id: row
-        for row in session.scalars(
-            select(CargoLine).where(
-                CargoLine.id.in_(cargo_ids or {None}), CargoLine.organization_id == org
-            )
-        )
-    }
+    # Locked in a fixed order: legs, receipts and other plans check the same cargo serially.
+    cargo = lock_cargo(session, org, cargo_ids)
     pickup_sites = dict(
         session.execute(
             select(ShipmentStop.id, ShipmentStop.location_id).where(
@@ -467,15 +432,7 @@ def save_plan(
                 raise ApiError(422, "QUANTITY_UNKNOWN", "Confirm the cargo quantity first.")
             direct_totals[line.id] = direct_totals.get(line.id, Decimal(0)) + item.quantity
     for line_id, total in direct_totals.items():
-        line = cargo[line_id]
-        free = Decimal(line.quantity or 0) - committed_elsewhere(session, line, trip.id)
-        if total > free:
-            raise ApiError(
-                409,
-                "QUANTITY_EXCEEDED",
-                f"Only {qty(max(free, Decimal(0)))} {line.quantity_unit} of this cargo are not "
-                "committed elsewhere (other trips, local legs or warehouse receipts).",
-            )
+        require_origin_quantity(session, cargo[line_id], total, exclude_trip_id=trip.id)
     # ---- write: removed allocations first, releasing their reservations
     kept_allocation_ids = {a.id for a in payload.allocations if a.id}
     if kept_allocation_ids - existing_allocations.keys():
@@ -541,44 +498,16 @@ def reserve_unit(
     stops: list[TripStop],
     purpose: str,
 ) -> UUID:
-    unit = session.scalar(
-        select(HandlingUnit)
-        .where(
-            HandlingUnit.id == item.unit_id,
-            HandlingUnit.organization_id == principal.organization_id,
-        )
-        .with_for_update()
+    assert item.unit_id is not None
+    return reserve_from_unit(
+        session,
+        principal,
+        item.unit_id,
+        item.cargo_line_id,
+        stops[item.pickup_stop].location_id,
+        item.quantity,
+        purpose,
     )
-    if unit is None or not facility_allowed(
-        principal.all_facilities, principal.facility_ids, unit.facility_id
-    ):
-        raise ApiError(422, "UNIT_INVALID", "This handling unit is not available to you.")
-    if unit.cargo_line_id != item.cargo_line_id:
-        raise ApiError(422, "UNIT_INVALID", "This handling unit holds different cargo.")
-    if stops[item.pickup_stop].location_id != unit.facility_id:
-        raise ApiError(
-            422, "PICKUP_MISMATCH", f"{unit.label} is stored at another site than this pickup."
-        )
-    session.flush()
-    available = balances(session, [unit.id])[unit.id]["available"]
-    if item.quantity > available:
-        raise ApiError(
-            409,
-            "QUANTITY_EXCEEDED",
-            f"{unit.label}: only {qty(available)} {unit.quantity_unit} are available; held "
-            "freight and freight promised to another trip cannot be allocated.",
-        )
-    reservation = InventoryReservation(
-        organization_id=principal.organization_id,
-        unit_id=unit.id,
-        quantity=item.quantity,
-        purpose=purpose,
-        created_by=principal.user_id,
-    )
-    session.add(reservation)
-    unit.version += 1
-    session.flush()
-    return reservation.id
 
 
 @router.post("/{trip_id}/plan/publish")
@@ -618,3 +547,27 @@ def publish_plan(
     audit(session, principal, "trip", trip.id, "PLAN_PUBLISHED", trip.version)
     session.commit()
     return plan_view(session, trip)
+
+
+def reopen_published_plans(session: Session, principal: Principal, shipment_id: UUID) -> None:
+    """A shipment change returns published plans of planned trips to draft (ADR 0025).
+
+    The published revision is history and stays unchanged; the plan is validated and published
+    again before dispatch.
+    """
+    trips = session.scalars(
+        select(Trip)
+        .join(TripAllocation, TripAllocation.trip_id == Trip.id)
+        .where(
+            TripAllocation.shipment_id == shipment_id,
+            Trip.plan_state == "PUBLISHED",
+            Trip.status == "PLANNED",
+        )
+        .order_by(Trip.id)
+        .with_for_update(of=Trip)
+    ).unique()
+    for trip in trips:
+        trip.plan_state = "DRAFT"
+        trip.version += 1
+        trip.updated_at = datetime.now(UTC)
+        audit(session, principal, "trip", trip.id, "PLAN_REOPENED", trip.version)

@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -39,6 +40,10 @@ class WarehouseReceipt(Base):
     shipment_id: Mapped[UUID] = mapped_column()
     cargo_line_id: Mapped[UUID] = mapped_column()
     leg_id: Mapped[UUID | None] = mapped_column(index=True)
+    # DIRECT: from outside our tracked transport; LEG: a local leg; TRIP: delivered here by a
+    # trip allocation; RETURN: refused freight returned from a trip (ADR 0025).
+    source: Mapped[str] = mapped_column(String(10), server_default=text("'DIRECT'"))
+    allocation_id: Mapped[UUID | None] = mapped_column(index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     damaged_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2), server_default="0")
     quantity_unit: Mapped[str] = mapped_column(String(20))
@@ -67,9 +72,21 @@ class WarehouseReceipt(Base):
             ["transport_legs.organization_id", "transport_legs.id"],
             name="fk_warehouse_receipts_leg",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "allocation_id"],
+            ["trip_allocations.organization_id", "trip_allocations.id"],
+            name="fk_warehouse_receipts_allocation",
+        ),
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint(
             "damaged_quantity >= 0 AND damaged_quantity <= quantity", name="damaged_valid"
+        ),
+        CheckConstraint("source IN ('DIRECT', 'LEG', 'TRIP', 'RETURN')", name="source_valid"),
+        CheckConstraint(
+            "((source = 'LEG') = (leg_id IS NOT NULL)) "
+            "AND (source <> 'TRIP' OR allocation_id IS NOT NULL) "
+            "AND (source IN ('TRIP', 'RETURN') OR allocation_id IS NULL)",
+            name="source_link",
         ),
     )
 

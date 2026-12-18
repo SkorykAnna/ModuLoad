@@ -964,6 +964,14 @@ def update_shipment(
     shipment.version += 1
     shipment.updated_at = datetime.now(UTC)
     write_children(session, principal, shipment, payload)
+    session.flush()
+    from app.custody import require_quantities_cover_custody
+    from app.trip_plans import reopen_published_plans
+
+    require_quantities_cover_custody(
+        session, session.scalars(select(CargoLine).where(CargoLine.shipment_id == shipment.id))
+    )
+    reopen_published_plans(session, principal, shipment.id)
     return finish(session, principal, request, key, shipment, "UPDATE")
 
 
@@ -980,6 +988,7 @@ def change_status(
     stored = run_command(session, principal, request, key, payload.model_dump(mode="json"))
     if stored is not None:
         return stored
+    lock_schedule(session, principal.organization_id)  # serialized with dispatch (ADR 0025)
     shipment = locked(session, principal, shipment_id)
     if payload.version != shipment.version:
         raise ApiError(
@@ -1001,6 +1010,10 @@ def change_status(
     shipment.status = payload.status
     shipment.version += 1
     shipment.updated_at = datetime.now(UTC)
+    if payload.status == "CANCELLED":
+        from app.trip_plans import reopen_published_plans
+
+        reopen_published_plans(session, principal, shipment.id)
     return finish(session, principal, request, key, shipment, payload.status)
 
 

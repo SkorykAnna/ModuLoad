@@ -240,7 +240,7 @@ PALLET = (48, 40, 48)
 # [(pickup idx, delivery idx, commodity, qty, weight, (L, W, H))], status, requirement, carrier
 SHIPMENTS: list[dict[str, Any]] = [
     {"code": "S01", "broker": "B01", "service": "STANDARD", "label": "LTL", "miles": 25,
-     "stops": [("F02", "PICKUP", 1, 9), ("F01", "DELIVERY", 1, 14)],
+     "consolidation": True, "stops": [("F02", "PICKUP", 1, 9), ("F01", "DELIVERY", 1, 14)],
      "lines": [(0, 1, "Machine parts crate", 1, 600, (48, 40, 40))],
      "carrier": ("COMPANY_FLEET", None, "V05", "D05", None)},
     {"code": "S02", "broker": "B02", "service": "STANDARD", "label": "LTL", "miles": 950,
@@ -251,7 +251,7 @@ SHIPMENTS: list[dict[str, Any]] = [
      "consolidation": True, "stops": [("F03", "PICKUP", 2, 7), ("F04", "DELIVERY", 2, 16)],
      "lines": [(0, 1, "Packaged food", 2, 1600, PALLET)]},
     {"code": "S04", "broker": "B01", "service": "DIRECT_PARTIAL", "label": "PARTIAL", "miles": 330,
-     "stops": [("F01", "PICKUP", 3, 8), ("F02", "PICKUP", 3, 11), ("F05", "DELIVERY", 4, 9)],
+     "consolidation": True, "stops": [("F01", "PICKUP", 3, 8), ("F02", "PICKUP", 3, 11), ("F05", "DELIVERY", 4, 9)],
      "lines": [(0, 2, "Line A parts", 1, 700, PALLET), (1, 2, "Line B supplies", 2, 1300, PALLET)]},
     {"code": "S05", "broker": "B01", "service": "DIRECT_PARTIAL", "label": "PARTIAL", "miles": 650,
      "stops": [("F05", "PICKUP", 3, 7), ("F06", "DELIVERY", 4, 9), ("F11", "DELIVERY", 5, 10)],

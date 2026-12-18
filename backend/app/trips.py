@@ -421,6 +421,11 @@ def update_trip(
         if "vehicle_id" in fields:
             owned(session, principal, Vehicle, payload.vehicle_id, "vehicle")
             trip.vehicle_id = payload.vehicle_id
+        if trip.plan_state == "PUBLISHED":
+            # The published revision stays as it was; the plan must be published again for the
+            # new truck or driver (capacity and requirements depend on them, ADR 0025).
+            trip.plan_state = "DRAFT"
+            audit(session, principal, "trip", trip.id, "PLAN_REOPENED", trip.version + 1)
     if "notes" in fields:
         trip.notes = payload.notes or None
     if "miles" in fields:
@@ -441,6 +446,7 @@ def update_trip(
         if payload.status == "DISPATCHED":
             from app.execution import before_dispatch
 
+            check_freight_rules(session, trip)
             before_dispatch(session, principal, trip)
         if payload.status == "COMPLETED":
             from app.execution import before_complete
@@ -463,6 +469,25 @@ def update_trip(
     audit(session, principal, "trip", trip.id, payload.status or "UPDATED", trip.version)
     session.commit()
     return trip_detail(session, trip)
+
+
+def check_freight_rules(session: Session, trip: Trip) -> None:
+    """Dispatch re-checks permissions, requirements and capacity on current data (ADR 0025).
+
+    The caller holds the organization's schedule lock, which shipment edits, couplings and
+    other dispatches also take, so the data cannot change between this check and the commit.
+    """
+    from app.dispatch_rules import legacy_blockers
+    from app.trip_plans import plan_view
+
+    if trip.plan_state == "PUBLISHED":
+        blockers = plan_view(session, trip)["blockers"]
+        code = "PLAN_BLOCKED"
+    else:
+        blockers = legacy_blockers(session, trip)
+        code = "DISPATCH_BLOCKED"
+    if blockers:
+        raise ApiError(409, code, "Resolve before dispatch: " + " ".join(blockers))
 
 
 @router.post("/trips/{trip_id}/shipments", status_code=201)

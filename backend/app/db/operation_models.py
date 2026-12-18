@@ -69,9 +69,24 @@ class TransportLeg(Base):
     origin_id: Mapped[UUID] = mapped_column()
     destination_id: Mapped[UUID] = mapped_column()
     expected_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # A leg leaving one of our warehouses takes its freight from a handling unit through a
+    # reservation (ADR 0025); a leg from a shipper's site has neither.
+    unit_id: Mapped[UUID | None] = mapped_column()
+    reservation_id: Mapped[UUID | None] = mapped_column()
     __table_args__ = (
         UniqueConstraint("organization_id", "id"),
         UniqueConstraint("task_id", "id"),
+        ForeignKeyConstraint(
+            ["organization_id", "unit_id"],
+            ["handling_units.organization_id", "handling_units.id"],
+            name="fk_transport_legs_unit",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "reservation_id"],
+            ["inventory_reservations.organization_id", "inventory_reservations.id"],
+            name="fk_transport_legs_reservation",
+        ),
+        CheckConstraint("(unit_id IS NULL) = (reservation_id IS NULL)", name="unit_reserved"),
         ForeignKeyConstraint(
             ["shipment_id", "cargo_line_id"],
             ["cargo_lines.shipment_id", "cargo_lines.id"],

@@ -13,6 +13,14 @@ from sqlalchemy.orm import Session
 from app import commands
 from app.auth import CurrentUser, Principal, Writer
 from app.crews import IdempotencyKey, Strict, audit, aware, need_writer
+from app.custody import (
+    lock_cargo,
+    pickup_site,
+    require_origin_quantity,
+    reserve_from_unit,
+    storage_sites,
+)
+from app.db.inventory_models import HandlingUnit, InventoryMovement, InventoryReservation
 from app.db.operation_models import LocalTask, TaskEvent, TransportLeg
 from app.db.reference_models import Driver, Location, Vehicle
 from app.db.session import Database
@@ -30,6 +38,8 @@ class LegInput(Strict):
     origin_id: UUID
     destination_id: UUID
     expected_quantity: Decimal = Field(gt=0, le=1000000, decimal_places=2)
+    # Required when the leg leaves one of our warehouses: the handling unit it takes freight from.
+    unit_id: UUID | None = None
 
 
 class TaskInput(Strict):
@@ -125,6 +135,7 @@ def detail(session: Session, task: LocalTask) -> dict[str, Any]:
             "origin_id": str(leg.origin_id),
             "destination_id": str(leg.destination_id),
             "expected_quantity": str(leg.expected_quantity),
+            "unit_id": str(leg.unit_id) if leg.unit_id else None,
             "picked_quantity": str(picked[leg.id]),
             "pending_quantity": str(leg.expected_quantity - picked[leg.id]),
         }
@@ -226,14 +237,25 @@ def create_task(
     )
     session.add(task)
     session.flush()
+    # Cargo rows are locked in a fixed order: receipts, plans and other tasks wait (ADR 0025).
+    cargo_rows = lock_cargo(
+        session, principal.organization_id, [item.cargo_line_id for item in payload.legs]
+    )
+    storage = storage_sites(session, {item.origin_id for item in payload.legs})
+    from_shipper: dict[UUID, Decimal] = {}
     for item in payload.legs:
         shipment = owned(session, principal, Shipment, item.shipment_id)
-        cargo = owned(session, principal, CargoLine, item.cargo_line_id)
-        if cargo.shipment_id != shipment.id or shipment.status in {
-            "CANCELLED",
-            "CLOSED",
-            "DELIVERED",
-        }:
+        cargo = cargo_rows.get(item.cargo_line_id)
+        if (
+            cargo is None
+            or cargo.shipment_id != shipment.id
+            or shipment.status
+            in {
+                "CANCELLED",
+                "CLOSED",
+                "DELIVERED",
+            }
+        ):
             raise ApiError(422, "CARGO_INVALID", "Choose cargo from an open shipment.")
         if cargo.quantity is None or item.expected_quantity > cargo.quantity:
             raise ApiError(
@@ -243,11 +265,35 @@ def create_task(
             owned(session, principal, Location, location_id)
         if item.origin_id == item.destination_id:
             raise ApiError(422, "LOCATIONS_IDENTICAL", "Origin and destination must differ.")
+        reservation_id = None
+        if item.unit_id is not None:
+            reservation_id = reserve_from_unit(
+                session,
+                principal,
+                item.unit_id,
+                cargo.id,
+                item.origin_id,
+                item.expected_quantity,
+                f"Local task {task.title}"[:200],
+            )
+        elif item.origin_id in storage and item.origin_id != pickup_site(session, cargo):
+            raise ApiError(
+                422,
+                "UNIT_REQUIRED",
+                "Freight leaving one of our warehouses comes from a handling unit: choose it.",
+            )
+        else:
+            from_shipper[cargo.id] = from_shipper.get(cargo.id, Decimal(0)) + item.expected_quantity
         session.add(
             TransportLeg(
-                organization_id=principal.organization_id, task_id=task.id, **item.model_dump()
+                organization_id=principal.organization_id,
+                task_id=task.id,
+                reservation_id=reservation_id,
+                **item.model_dump(),
             )
         )
+    for cargo_id, wanted in from_shipper.items():
+        require_origin_quantity(session, cargo_rows[cargo_id], wanted)
     return finish(session, principal, task, key, fingerprint, "CREATE")
 
 
@@ -279,6 +325,7 @@ def act(
             )
         task.state = "CANCELLED"
         task.notes = f"{task.notes or ''}\nCancellation: {payload.reason}".strip()
+        release_leg_reservations(session, task, "Local task cancelled")
     else:
         if task.state not in {"DRAFT", "ASSIGNED"}:
             raise ApiError(
@@ -375,6 +422,17 @@ def record_event(
             raise ApiError(
                 409, "QUANTITY_EXCEEDED", "Picked quantity exceeds the expected leg quantity."
             )
+        if leg.unit_id is not None:
+            load_leg_unit(session, principal, leg, payload.quantity, occurred)
+        elif leg.origin_id in storage_sites(session, {leg.origin_id}) and (
+            leg.origin_id != pickup_site(session, session.get_one(CargoLine, leg.cargo_line_id))
+        ):
+            raise ApiError(
+                409,
+                "UNIT_REQUIRED",
+                "This leg leaves a warehouse without a handling unit. Cancel it and plan it "
+                "again from the unit, so stock is not counted twice.",
+            )
     elif payload.quantity is not None:
         raise ApiError(422, "QUANTITY_UNEXPECTED", "Only pickup events record picked quantity.")
     if payload.kind == "COMPLETE" and any(
@@ -398,6 +456,55 @@ def record_event(
             occurred_at=occurred,
         )
     )
+    if payload.kind == "FAIL":
+        release_leg_reservations(session, task, "Local task failed")
     task.state = {"COMPLETE": "COMPLETED", "FAIL": "FAILED"}.get(payload.kind, "IN_PROGRESS")
     task.version += 1
     return finish(session, principal, task, key, fingerprint, payload.kind)
+
+
+def load_leg_unit(
+    session: Session, principal: Principal, leg: TransportLeg, amount: Decimal, occurred: datetime
+) -> None:
+    """A pickup at our warehouse takes the freight out of its unit, against the reservation."""
+    unit = session.scalar(
+        select(HandlingUnit).where(HandlingUnit.id == leg.unit_id).with_for_update()
+    )
+    reservation = (
+        session.get(InventoryReservation, leg.reservation_id, with_for_update=True)
+        if leg.reservation_id
+        else None
+    )
+    if unit is None or reservation is None or reservation.state != "ACTIVE":
+        raise ApiError(409, "RESERVATION_MISSING", "This freight is no longer reserved.")
+    session.add(
+        InventoryMovement(
+            organization_id=principal.organization_id,
+            unit_id=unit.id,
+            kind="LOAD",
+            quantity=amount,
+            reservation_id=reservation.id,
+            occurred_at=occurred,
+            actor_id=principal.user_id,
+        )
+    )
+    session.flush()
+    loaded = session.scalar(
+        select(func.sum(InventoryMovement.quantity)).where(
+            InventoryMovement.reservation_id == reservation.id
+        )
+    )
+    if Decimal(loaded or 0) >= reservation.quantity:
+        reservation.state = "CONSUMED"
+    unit.version += 1
+
+
+def release_leg_reservations(session: Session, task: LocalTask, reason: str) -> None:
+    from app.trip_plans import release_reservation
+
+    for reservation_id in session.scalars(
+        select(TransportLeg.reservation_id).where(
+            TransportLeg.task_id == task.id, TransportLeg.reservation_id.is_not(None)
+        )
+    ):
+        release_reservation(session, reservation_id, reason)

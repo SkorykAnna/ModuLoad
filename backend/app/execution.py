@@ -411,6 +411,8 @@ def return_to_warehouse(
         facility_id=payload.return_to,
         shipment_id=allocation.shipment_id,
         cargo_line_id=allocation.cargo_line_id,
+        source="RETURN",
+        allocation_id=allocation.id,
         quantity=amount,
         quantity_unit=cargo.quantity_unit,
         received_at=occurred,
