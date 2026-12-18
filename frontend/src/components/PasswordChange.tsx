@@ -19,7 +19,7 @@ export function PasswordChange({ identity, onChanged, required }: { identity: Id
     finally { setBusy(false); }
   }
   return <section className="panel account-panel" aria-labelledby="password-title">
-    <div className="panel-heading"><div><p className="eyebrow">{required ? 'Action required' : 'Your account'}</p><h2 id="password-title">{required ? 'Set your own password' : 'Change password'}</h2></div></div>
+    <div className="panel-heading"><div>{required && <p className="eyebrow">Action required</p>}<h2 id="password-title">{required ? 'Set your own password' : 'Change password'}</h2></div></div>
     <form className="record-form" onSubmit={submit}>
       {required && <p className="field-help">Your administrator gave you a temporary password. Choose a new one to continue.</p>}
       {error && <p role="alert" className="error-banner">{error}</p>}
