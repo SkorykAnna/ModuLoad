@@ -26,6 +26,13 @@ export class ApiError extends Error {
   }
 }
 
+/** A change that now waits for an admin (HTTP 202, ADR 0022). Nothing was saved yet. */
+export class ApprovalRequested extends ApiError {
+  constructor(message: string, public requestId: string) {
+    super(202, 'APPROVAL_REQUESTED', message);
+  }
+}
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -40,11 +47,17 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   }
   if (response.status === 204) return undefined as T;
   const body = await response.json();
+  if (response.status === 202 && body.code === 'APPROVAL_REQUESTED') {
+    window.dispatchEvent(new CustomEvent('moduload:approval-requested', { detail: body.change_request_id }));
+    throw new ApprovalRequested(body.message ?? 'Sent to an admin for approval.', body.change_request_id ?? '');
+  }
   if (!response.ok) throw new ApiError(response.status, body.code ?? 'REQUEST_FAILED', body.message ?? 'The request failed.', body.field_errors ?? {});
   return body as T;
 }
 
 export function errorMessage(error: unknown): string {
+  // A queued change is not an error; the app shows its own notice (ADR 0022).
+  if (error instanceof ApprovalRequested) return '';
   if (error instanceof ApiError) {
     const details = Object.entries(error.fields).map(([field, messages]) => `${field.replace('body.', '')}: ${messages.join(' ')}`).join(' ');
     return `${error.message} ${details}`.trim();

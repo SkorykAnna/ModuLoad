@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Kind, type Page, type RecordData, type ResourceOption } from '../api/client';
 import { labels, navigate, type Route } from '../app/navigation';
-import { canWrite } from '../app/permissions';
+import { canWrite, changesNeedApproval } from '../app/permissions';
 
 const roles = ['BROKER', 'CUSTOMER', 'SHIPPER', 'RECEIVER', 'CARRIER', 'OPERATING_ENTITY'];
 export const measures = {
@@ -180,7 +180,7 @@ export function RecordEditor({ kind, id, identity, onSaved, onClose, embedded = 
   return <section className={embedded ? 'editor embedded-editor' : 'editor panel'} aria-labelledby="editor-title">
     {!embedded && <div className="panel-heading"><div><p className="eyebrow">{id === 'new' ? 'New record' : writable ? 'Record details' : 'Read-only record'}</p><h2 id="editor-title">{id === 'new' ? `New ${singular[kind]}` : original?.name ?? 'Record'}</h2></div>
       <button aria-label="Close record" onClick={onClose}>×</button></div>}
-    {loading ? <p className="pad" role="status">Loading record…</p> : <form className="record-form" onSubmit={submit} ref={formRef}>
+    {loading ? <p className="pad" role="status">Loading record…</p> : <form className="record-form" onSubmit={submit} ref={formRef}>{writable && (kind === 'drivers' || kind === 'vehicles') && changesNeedApproval(identity) && <p className="notice">Changes to this record go to an admin for approval. Notes save at once.</p>}
       {error && <div className="error-banner" role="alert">{error}{id !== 'new' && <button type="button" onClick={() => { if (!dirty || window.confirm('Discard changes and reload the saved record?')) { setLoading(true); setReload(value => value + 1); } }}>Reload latest</button>}</div>}
       {(original || id === 'new') && <>
         <label>Name<input required maxLength={200} value={form.name} onChange={event => change('name', event.target.value)} readOnly={!writable} /></label>

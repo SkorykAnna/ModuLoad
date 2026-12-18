@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actionHeaders, errorMessage, request, type Identity, type Page } from '../api/client';
-import { describeRoles, roleLabels } from '../app/permissions';
+import { assignableRoles, describeRoles, isAdmin, isOwner, roleHelp, roleLabels } from '../app/permissions';
 
 export type ManagedUser = {
   id: string; username: string; active: boolean; roles: string[]; all_facilities: boolean;
@@ -30,6 +30,9 @@ export function UsersPage({ identity }: { identity: Identity }) {
   const [newPassword, setNewPassword] = useState('');
   const [reveal, setReveal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const owner = isOwner(identity);
+  /** Admins reset passwords and switch accounts on or off, except for the owner and other admins. */
+  const canManage = (user: ManagedUser) => user.username !== identity.username && (owner || !isAdmin(user));
   const secretBox = useRef<HTMLDivElement>(null);
   // The password is shown where the admin is looking, not at the top of a long page.
   useEffect(() => { if (secret) { secretBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); secretBox.current?.focus(); } }, [secret]);
@@ -83,6 +86,14 @@ export function UsersPage({ identity }: { identity: Identity }) {
     } catch (problem) { setError(errorMessage(problem)); }
     finally { setBusy(false); }
   }
+  async function transfer(user: ManagedUser) {
+    if (!window.confirm(`Hand the account over to ${user.username}? They become the owner; you stay an admin. Only the new owner can give it back.`)) return;
+    setBusy(true); setError('');
+    try {
+      await request(`/admin/users/${user.id}/transfer-ownership`, { method: 'POST', headers: actionHeaders(identity) });
+      window.location.reload();
+    } catch (problem) { setError(errorMessage(problem)); setBusy(false); }
+  }
   async function copySecret() {
     if (!secret) return;
     try { await navigator.clipboard.writeText(secret.password); setCopied(true); } catch { setCopied(false); }
@@ -90,9 +101,11 @@ export function UsersPage({ identity }: { identity: Identity }) {
 
   return <>
     <p className="eyebrow">Administration</p><h1>Users</h1>
-    <p className="intro">Create accounts, choose roles, and limit which facilities each person can work with. Roles: Admin manages everything; Dispatcher edits parties, locations, drivers and vehicles; Read-only browses.</p>
+    <p className="intro">{owner
+      ? 'You own this account: you add users, give roles (admins included) and limit which warehouses each person works with. Admins reset passwords and switch accounts on or off.'
+      : 'Admins reset passwords and switch accounts on or off. Only the account owner adds users and gives roles.'}</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
-    <div className="toolbar"><button className="primary" onClick={() => open('new')} disabled={busy}>New user</button></div>
+    {owner && <div className="toolbar"><button className="primary" onClick={() => open('new')} disabled={busy}>New user</button></div>}
     {loading ? <p role="status">Loading users…</p> : <div className="panel table-scroll"><table>
       <thead><tr><th>Username</th><th>Roles</th><th>Facilities</th><th>Status</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
       <tbody>{users.map(user => <tr key={user.id}>
@@ -100,7 +113,7 @@ export function UsersPage({ identity }: { identity: Identity }) {
         <td>{describeRoles(user.roles)}</td>
         <td>{user.all_facilities ? 'All facilities' : user.facility_ids.map(facilityName).join(', ')}</td>
         <td>{user.active ? (user.password_change_required ? 'Must set password' : 'Active') : 'Inactive'}</td>
-        <td className="row-actions"><button onClick={() => open(user)} disabled={busy}>Edit</button>{user.username !== identity.username && <button onClick={() => startReset(user)} disabled={busy}>Set password</button>}</td>
+        <td className="row-actions">{(owner || canManage(user)) && <button onClick={() => open(user)} disabled={busy}>Edit</button>}{canManage(user) && <button onClick={() => startReset(user)} disabled={busy}>Set password</button>}{owner && user.active && !user.roles.includes('OWNER') && <button onClick={() => void transfer(user)} disabled={busy}>Make owner</button>}</td>
       </tr>)}</tbody>
     </table></div>}
     <p className="field-help">ModuLoad sends no email. A new or reset password appears here once; give it to the person privately (in person, by phone or a messenger). They sign in with their username and that password, then choose their own.</p>
@@ -117,11 +130,11 @@ export function UsersPage({ identity }: { identity: Identity }) {
       <div className="panel-heading"><div><p className="eyebrow">{editing === 'new' ? 'New account' : 'Account access'}</p><h2 id="user-editor-title">{editing === 'new' ? 'New user' : editing.username}</h2></div><button onClick={() => setEditing(null)}>Close</button></div>
       <form className="record-form" onSubmit={submit}>
         {editing === 'new' && <label>Username<input required minLength={3} maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,99}" value={draft.username} onChange={event => setDraft({ ...draft, username: event.target.value })} /><span className="field-help">Lowercase letters, digits, dots, dashes or underscores.</span></label>}
-        <fieldset><legend>Roles</legend>{Object.entries(roleLabels).map(([role, label]) => <label className="check-label" key={role}><input type="checkbox" checked={draft.roles.includes(role)} onChange={event => setDraft({ ...draft, roles: toggle(draft.roles, role, event.target.checked) })} />{label}</label>)}</fieldset>
-        <fieldset><legend>Facility access</legend>
+        <fieldset disabled={!owner}><legend>Roles</legend>{draft.roles.includes('OWNER') && <p className="field-help"><strong>Owner</strong> — moves only with “Make owner”.</p>}{assignableRoles.map(role => <label className="check-label" key={role}><input type="checkbox" checked={draft.roles.includes(role)} onChange={event => setDraft({ ...draft, roles: toggle(draft.roles, role, event.target.checked) })} />{roleLabels[role]}<span className="role-help">{roleHelp[role]}</span></label>)}{!owner && <p className="field-help">Only the account owner changes roles.</p>}</fieldset>
+        <fieldset disabled={!owner}><legend>Facility access</legend>
           <label className="check-label"><input type="checkbox" checked={draft.all_facilities} onChange={event => setDraft({ ...draft, all_facilities: event.target.checked, facility_ids: [] })} />All facilities, including ones added later</label>
           {!draft.all_facilities && (facilities.length ? facilities.map(facility => <label className="check-label" key={facility.id}><input type="checkbox" checked={draft.facility_ids.includes(facility.id)} onChange={event => setDraft({ ...draft, facility_ids: toggle(draft.facility_ids, facility.id, event.target.checked) })} />{facility.name}</label>) : <p className="field-help">No facility locations yet. Add a location with kind “Facility location” first.</p>)}
-          <p className="field-help">Facility limits apply to warehouse records as those workflows are added. Directories stay visible to every role.</p>
+          <p className="field-help">Dispatchers and warehouse managers receive and move stock only at the chosen warehouses. Directories stay visible to every role.</p>
         </fieldset>
         {editing === 'new' && <label>First password (optional)<input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} maxLength={1024} value={draft.password} onChange={event => setDraft({ ...draft, password: event.target.value })} /><span className="field-help">At least {MIN_PASSWORD} characters, or leave empty to generate one. The user changes it at first sign-in.</span></label>}
         {editing !== 'new' && <label className="check-label"><input type="checkbox" checked={draft.active} onChange={event => setDraft({ ...draft, active: event.target.checked })} />Account active</label>}

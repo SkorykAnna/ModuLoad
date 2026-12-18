@@ -446,3 +446,9 @@ label.inline select { width: auto; }
 tr.row-selected td { background: var(--ml-primary-soft); }
 .inline-check { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; }
 .error-text { color: var(--ml-danger-text, #A12C2C); }
+
+.nav-count { display: inline-block; margin-left: 8px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--ml-primary); color: var(--ml-on-primary); font-size: 11px; line-height: 18px; text-align: center; }
+.approval-toast { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.approval-item .history-table { margin: 0 24px 16px; width: calc(100% - 48px); }
+.approval-item .field-hint { margin: 0 24px 16px; }
+.role-help { display: block; color: var(--ml-muted); font-size: 12px; margin: 2px 0 6px 26px; }
