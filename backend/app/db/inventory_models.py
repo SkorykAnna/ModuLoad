@@ -76,6 +76,7 @@ class WarehouseReceipt(Base):
             ["organization_id", "allocation_id"],
             ["trip_allocations.organization_id", "trip_allocations.id"],
             name="fk_warehouse_receipts_allocation",
+            use_alter=True,  # receipts → allocations → units → receipts is a cycle
         ),
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint(

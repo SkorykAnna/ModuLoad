@@ -80,11 +80,13 @@ class TransportLeg(Base):
             ["organization_id", "unit_id"],
             ["handling_units.organization_id", "handling_units.id"],
             name="fk_transport_legs_unit",
+            use_alter=True,  # legs → units → receipts → legs is a cycle
         ),
         ForeignKeyConstraint(
             ["organization_id", "reservation_id"],
             ["inventory_reservations.organization_id", "inventory_reservations.id"],
             name="fk_transport_legs_reservation",
+            use_alter=True,
         ),
         CheckConstraint("(unit_id IS NULL) = (reservation_id IS NULL)", name="unit_reserved"),
         ForeignKeyConstraint(
