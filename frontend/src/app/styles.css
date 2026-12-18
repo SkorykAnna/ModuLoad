@@ -501,3 +501,19 @@ tr.row-selected td { background: var(--ml-primary-soft); }
   .topbar { justify-content: flex-start; }
   .topbar-who { flex: 1; min-width: 0; }
 }
+
+.topbar-who { min-width: 0; }
+.topbar-who strong, .topbar-who .account-label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-actions { display: contents; }
+.sidebar-account, .nav-close { display: none; }
+@media (max-width: 1360px) { .header-clock time span { display: none; } .header-clock select { max-width: 160px; } .topbar { padding-inline: 28px; } }
+@media (max-width: 680px) {
+  .account-actions { display: none; }
+  .topbar { flex-wrap: nowrap; min-height: 56px; padding-block: 6px; }
+  .header-clock { padding-left: 8px; }
+  .header-clock select { max-width: 96px; }
+  .sidebar-account { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 10px 4px; border-top: 1px solid var(--ml-nav-active); }
+  .sidebar-account .demo-badge { display: none; }
+  .sidebar-account button { color: var(--ml-nav-text); background: transparent; border-color: var(--ml-nav-active); }
+  .nav-close { display: inline-flex; position: absolute; top: 16px; right: 12px; border: 0; background: transparent; color: var(--ml-nav-muted); padding: 6px; }
+}

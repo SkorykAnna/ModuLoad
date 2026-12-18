@@ -95,6 +95,8 @@ export function App() {
   const admin = isAdmin(identity);
   const freight = canRead(identity, 'shipments');
   const storage = canRead(identity, 'warehouse');
+  // Theme, password and sign-out: in the top bar on wide screens, inside the menu on phones.
+  const account = <><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => { closeNav(); navigate('account'); }}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></>;
   let content;
   if (route.page === 'overview') content = <Overview identity={identity} />;
   else if (route.page === 'account') content = <PasswordChange identity={identity} required={false} onChanged={setIdentity} />;
@@ -110,8 +112,8 @@ export function App() {
   else content = <ReferencePage key={`${route.page}:${route.q}:${route.inactive}:${route.offset}`} kind={route.page as Kind} route={route} identity={identity} />;
   return <div className="app-layout">
     <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} />
-    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><HeaderClock /><ThemeSwitch value={identity.ui_theme ?? 'SYSTEM'} onChange={chooseTheme} disabled={busy} /><strong className="demo-badge">DEMO</strong><button onClick={() => navigate('account')}>Password</button><button onClick={signOut} disabled={busy}>Sign out</button></div></header>
+    <Sidebar identity={identity} page={route.page} pending={pending} open={navOpen} onClose={closeNav} account={account} />
+    <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Open the menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><div className="topbar-who"><strong>{identity.organization_name}</strong><span className="account-label">{identity.username} &middot; {describeRoles(identity.roles)}</span></div><div className="topbar-actions"><HeaderClock /><span className="account-actions">{account}</span></div></header>
       <main id="main" tabIndex={-1}>{toast && <div className="notice approval-toast" role="status"><span>{toast}</span><button onClick={() => setToast('')}>Close</button></div>}{error && <p className="error-banner" role="alert">{error}</p>}{content}<footer>ModuLoad &middot; Educational TMS prototype</footer></main></div>
   </div>;
 }

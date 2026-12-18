@@ -24,6 +24,8 @@ const ICONS: Record<string, ReactNode> = {
   collapse: <path d="m14.5 6-6 6 6 6" />,
   expand: <path d="m9.5 6 6 6-6 6" />,
 };
+// Shorter names where the full one does not fit the menu.
+const SHORT: Partial<Record<DirectoryView, string>> = { warehouses: 'Warehouses & docks' };
 const DIRECTORY_ICONS: Record<DirectoryView, string> = { fleet: 'fleet', brokers: 'brokers', carriers: 'carriers', facilities: 'facilities', warehouses: 'warehouses' };
 
 function Icon({ name }: { name: string }) {
@@ -34,13 +36,13 @@ function readCollapsed(): boolean {
   try { return window.localStorage.getItem(KEY) === '1'; } catch { return false; }
 }
 
-type Props = { identity: Identity; page: Page; pending: number; open: boolean; onClose: () => void };
+type Props = { identity: Identity; page: Page; pending: number; open: boolean; onClose: () => void; account: ReactNode };
 
 /**
  * Main navigation. Wide by default; collapses to a rail of icons (remembered per browser).
  * On phones it is a drawer opened from the top bar.
  */
-export function Sidebar({ identity, page, pending, open, onClose }: Props) {
+export function Sidebar({ identity, page, pending, open, onClose, account }: Props) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [records, setRecords] = useState(() => (Object.keys(labels) as string[]).includes(page));
   useEffect(() => { if (!open) return; const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [open, onClose]);
@@ -60,6 +62,7 @@ export function Sidebar({ identity, page, pending, open, onClose }: Props) {
   return <>
     {open && <div className="nav-backdrop" onClick={onClose} aria-hidden="true" />}
     <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}${open ? ' is-open' : ''}`} aria-label="Main menu">
+      <button className="nav-close" aria-label="Close the menu" onClick={onClose}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
       <a href="#/overview" className="brand-link" aria-label="ModuLoad home" onClick={event => { event.preventDefault(); go('overview'); }}>
         {collapsed ? <BrandMark size={34} /> : <Brand />}
       </a>
@@ -69,7 +72,7 @@ export function Sidebar({ identity, page, pending, open, onClose }: Props) {
         {freight && <>{item('shipments', 'Shipments', 'shipments')}{item('trips', 'Trips', 'trips')}{item('local-schedule', 'Local schedule', 'local-schedule')}</>}
         {storage && item('warehouse', 'Warehouse', 'warehouse')}
         <p className="nav-caption">Directories</p>
-        {(Object.entries(directoryLabels) as [DirectoryView, string][]).map(([view, label]) => item(view, label, DIRECTORY_ICONS[view]))}
+        {(Object.entries(directoryLabels) as [DirectoryView, string][]).map(([view, label]) => item(view, SHORT[view] ?? label, DIRECTORY_ICONS[view]))}
         {(admin || asks) && <p className="nav-caption">{admin ? 'Administration' : 'Requests'}</p>}
         {admin && <>{item('approvals', 'Approvals', 'approvals', pending)}{item('users', 'Users', 'users')}</>}
         {asks && item('approvals', 'My requests', 'approvals', pending)}
@@ -81,6 +84,7 @@ export function Sidebar({ identity, page, pending, open, onClose }: Props) {
           <button key={kind} className={`nav-subitem${page === kind ? ' is-active' : ''}`} aria-current={page === kind ? 'page' : undefined} onClick={() => go(kind)}>{kind === 'equipment-profiles' ? label : `All ${label.toLowerCase()}`}</button>)}</div>}
       </nav>
       <div className="sidebar-foot">
+        <div className="sidebar-account">{account}</div>
         {!collapsed && <p className="sidebar-note">Synthetic demo data. Finance and imports are planned.</p>}
         <button className="nav-item nav-toggle" onClick={toggle} aria-label={collapsed ? 'Expand the menu' : 'Collapse the menu'} title={collapsed ? 'Expand the menu' : undefined}>
           <Icon name={collapsed ? 'expand' : 'collapse'} /><span className="nav-label">Collapse</span>
