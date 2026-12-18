@@ -182,10 +182,11 @@ async def upload_document(
         request.url.path,
         {"kind": kind, "stop_id": str(stop_id), "sha256": digest, "notes": notes},
     )
+    # Access is checked before a stored response can be replayed (current role and records).
+    shipment = shipment_of(session, principal, shipment_id)
     stored = commands.begin(session, principal, key, fingerprint)
     if stored is not None:
         return dict(stored)
-    shipment = shipment_of(session, principal, shipment_id)
     content_type = sniff(data)
     if content_type is None:
         raise ApiError(415, "FILE_TYPE", "Upload a PDF, JPEG, PNG or WebP file.")

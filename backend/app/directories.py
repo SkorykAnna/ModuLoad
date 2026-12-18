@@ -614,7 +614,11 @@ def create_contact(
     )
     stored = commands.begin(session, principal, key, request_hash)
     if stored is not None:
-        return dict(stored)
+        # Contact values are shown as the caller may see them now, not as stored.
+        return {
+            **contacts_for(session, principal, kind, owner_id),
+            "duplicates": dict(stored).get("duplicates", []),
+        }
     person = ContactPerson(
         organization_id=principal.organization_id,
         **payload.model_dump(include={"display_name", "title", "preferred_channel", "notes",

@@ -3,6 +3,11 @@
 A client sends an Idempotency-Key with each change. The same key with the same request
 returns the stored response; the same key with a different request is a conflict. The
 advisory lock makes two concurrent retries of one key run one after the other.
+
+Callers check the caller's current role and record scope (organization, facility, owner)
+BEFORE `begin`: a stored response is history of what this user could see, and a replay must
+not show it to someone who has since lost access. Where a response depends on what the role
+may see (contact values), the caller re-renders it instead of returning the stored copy.
 """
 
 import hashlib
