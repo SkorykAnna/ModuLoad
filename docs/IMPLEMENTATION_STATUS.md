@@ -1,17 +1,57 @@
 # ModuLoad implementation status
 
-Updated: **2026-12-17**. This page records what is actually built and verified. The
+Updated: **2026-12-18**. This page records what is actually built and verified. The
 [master spec](TMS_MASTER_SPEC.md) describes the target; the
 [resource directory plan](RESOURCE_DIRECTORY_DEVELOPMENT_PLAN.md) is the current work package.
+Sections below the milestone table are dated branch reports kept as history; the table and
+"Current state" are the present.
 
-## Where the code is
+## Current state (2026-12-18)
 
-| Place | State (2026-12-17) |
-|---|---|
-| `main` (GitHub) → https://moduload.vercel.app | R0–R6, documents, time zones, roles and approvals merged; production deployment READY, `/api/v1/health/ready` = 200 |
-| hosted database (Supabase) | revision **`0020_roles`**: migrations 0015–0020 applied before their merges; demo.admin is the owner; RLS on every public table |
-| hosted demo data | `resource-demo-v1` loaded with `.local/seed_hosted.py` (verify: 66 fixtures, none missing or edited) |
-| the owner's Windows copy | on `main`; the earlier uncommitted R6 draft is kept in `git stash`; `.local/update_local.py` migrates the local database and reloads the demo pack |
+| Place | State | How it was checked |
+|---|---|---|
+| branch `stabilize` | ADR 0025 fixes, migrations `0022_protect_all_tables` and `0023_custody_sources`; **not merged, not deployed** | full checks below, Vercel Sandbox |
+| `main` (GitHub) → https://moduload.vercel.app | menu under the logo (ADR 0024) and everything before it; schema expected `0021_user_profile` | production deployment READY, `/api/v1/health/ready` = 200 on 2026-12-18 |
+| hosted database (Supabase) | revision `0021_user_profile`; **0022 and 0023 not applied** | read-only query on 2026-12-18: 57 public tables, all with RLS, no policies, no `anon` / `authenticated` table or sequence privileges. Not re-checked after that moment |
+| hosted demo data | `resource-demo-v1` loaded earlier (verify reported 66 fixtures, none missing or edited); the 2026-12-18 seed changes (consolidation agreements, V08 equipment) are not loaded there | not re-checked |
+| the owner's Windows copy | on `main` (`673861d`) | `scripts/update_local.py` replaces the ignored `.local/update_local.py` once `stabilize` is merged |
+
+Before `stabilize` is merged: apply `0022` and `0023` to Supabase (health compares the schema
+revision), then merge; hosted dispatch will then refuse trips whose permissions, weights,
+payload or required equipment are unknown until those are recorded.
+
+## Stabilization (ADR 0025, 2026-12-18)
+
+Fixes by priority, each with a regression test that reproduces the audit finding:
+
+1. **Table protection** — `0022` enables RLS on every table of the schema and revokes Data API
+   roles where they exist. `test_every_table_has_row_level_security_and_no_api_grants` checks a
+   fresh chain and an upgrade from 0021 (17 open tables before, 0 after) and that a non-owner
+   role sees no rows.
+2. **Custody** — receipts carry their source (`0023`); one origin rule for legs, en-route trip
+   allocations and direct receipts; legs and trips leave warehouses only through unit
+   reservations; trip deliveries are received against their allocation.
+   `test_custody.py`: the 6 + 6 reproduction, two local tasks, en-route allocations, quantity
+   edits, warehouse-to-warehouse transfer, cancellation, concurrent receipt vs leg.
+3. **Publish and dispatch** — `app/dispatch_rules.py` (consolidation, split, hard requirements,
+   capacity) for publish and again at dispatch under the schedule lock; shipment, truck and
+   driver changes reopen published plans; trips without a plan are checked too.
+   `test_dispatch_rules.py`: both reproductions, split, truck change, a payload change outside
+   shipment edits, legacy trips, a weight edit racing dispatch.
+4. **Replay access** — access checks before the stored response; `test_replay.py` (lost facility
+   → 404 and nothing written; restored → same body, no new unit or audit; other payload → 409;
+   lost role → 403).
+5. **Pickup evidence** — all three pickup paths need BOL + photo and share the stop lock with
+   removal; `test_documents.py` (trip pickup reproduction, replacement, local pickup, concurrent
+   confirm vs remove).
+6. **Unsaved changes** — `frontend/src/app/unsaved.ts`; `tests/unsaved.test.tsx` and
+   `e2e/unsaved.spec.ts` (directory edit → other tab; unsaved load plan → reload).
+7. **Setup and docs** — downgrades refused unless `TMS_ALLOW_DOWNGRADE=disposable-database`
+   (`test_downgrade_is_refused_unless_the_database_is_disposable`); tracked
+   `scripts/update_local.py` and `scripts/seed_hosted.py`; environment variables in the README.
+
+Checks on `stabilize` (Vercel Sandbox, Ubuntu, Python 3.14, PostgreSQL 18, Node 22, Edge):
+see the last section of this page.
 
 ## Milestones
 
@@ -27,14 +67,15 @@ Updated: **2026-12-17**. This page records what is actually built and verified. 
 | Phase 3a — import dry run (ADR 0010) | local read-only reader, profiles, classifier, value-free report | Unit tests; the real dry run is run by the owner locally |
 | Truck routing (ADR 0011), addresses (ADR 0012), rate con PDF (ADR 0013), brand (ADR 0014), trips (ADR 0015), overview (ADR 0016) | as described in the ADRs | Passed |
 | Phase 3b — importer staging / review / commit | **Deferred** (ADR 0019): needs approved profiles and a reviewed selection; the synthetic packs do not depend on it | Gate recorded, not passed |
-| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`) | **Passed** |
-| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`) | **Passed** |
-| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`) | **Passed** |
-| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) | **Passed** |
+| Phase 4 — local tasks and legs (plan R6 step 2) | local tasks, legs, actual events, resource booking guard shared with trips (`0015`); legs from a warehouse take a unit reservation (`0023`) | Passed on `main`; custody fixes on `stabilize` (ADR 0025) |
+| Phase 5 — receiving and inventory (plan R6 step 3) | receipts, handling units, ledger, holds, reservations, facility scope, Warehouse screen (`0016`); receipt sources (`0023`) | Reopened by the audit; fixed on `stabilize`. **Open:** unit split lineage (spec §6), receiving trip deliveries in a browser scenario |
+| Phase 6 — trip load plans (plan R6 step 4) | ordered stops, quantity allocations, segment capacity, publish revisions, plan editor (`0017`); consolidation / split / requirement rules (ADR 0025) | Reopened by the audit; fixed on `stabilize`. **Open:** stacking and floor-spot geometry stay estimates |
+| Phase 7 — loading, dispatch, delivery, POD (plan R6 step 5) | LOAD against reservations, manifests, delivery outcomes, returns, POD references (`0018`) and POD files (`0019`); dispatch re-checks freight rules (ADR 0025) | Reopened by the audit; fixed on `stabilize`. **Open:** HOS / appointment feasibility are not checked |
 | Roles and approvals (ADR 0022) | owner / admin / dispatcher / accounting / HR / safety / warehouse / read-only; area guards; dispatcher fleet changes queued for admin approval; owner-only user admin, ownership transfer (`0020`) | **Passed** |
 | Time zones (ADR 0021) | site zone from the map point (offline), facility-local appointment / pickup / delivery / receipt / local task times, header clock with a display-zone picker; admin-set first passwords | **Passed** |
 | Shipment documents (ADR 0020) | rate confirmation kept from the import, BOL + cargo photo before a pickup, POD file to close, soft removal, viewer cannot open files (`0019`) | **Passed** |
-| Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started** |
+| Stabilization (ADR 0025) | table protection, custody, freight rules, replay access, pickup evidence, unsaved changes (`0022`, `0023`) | Passed on `stabilize`; **not merged or deployed** |
+| Phase 8–11 | finance allocations, optimizer, real tracking / HOS, import commit | **Not started.** Not to begin before `stabilize` is merged and the open gates above are reviewed |
 
 ## Resource directory plan — slices R0–R5 (2026-12-16 / 17)
 
@@ -227,21 +268,26 @@ All backend tests below ran on real PostgreSQL in the run above.
 - Historical import stays at the dry run (Phase 3a); the synthetic packs do not depend on it. This
   is a deferred gate, not a completed Phase 3.
 
-### Not implemented / known limits
+### Not implemented / known limits (current)
 
-- Phase 3b import staging and commit (deferred gate), finance allocations, optimizer, real
-  tracking / HOS.
-- POD files are not stored; a POD is a document reference.
-- Local Schedule shows times in UTC; a board in the operating base's time zone is still to do.
+- Phase 3b import staging and commit: **deferred gate**, not a completed phase. Finance
+  allocations, optimizer, real tracking / HOS: not started.
+- Handling units are homogeneous lots; a split with parent–child lineage (spec §6) is not built.
 - Floor spots are a nominal 48 × 40 in two-wide estimate; actual loading decides.
-- The synthetic pack creates no tasks, receipts or plans; S09's note still describes the
-  warehouse path as a plan.
+- Dispatch checks do not include travel time, HOS or appointment feasibility.
+- Broker approval that is merely unknown, cargo-space layout and appointment checks are shown
+  in the resource fit but do not block dispatch; explicit requirements and known exclusions do.
+- Receipts created before `0023` were classified from their notes (returns) and links (legs).
+- The synthetic pack creates no tasks, receipts or plans.
 
 ## Resume point
 
-1. Hosted demo data: run `.local/seed_hosted.py` from PyCharm once.
-2. Local: run `.local/update_local.py` from PyCharm after each pull (migrates to the current head).
-3. Next: Local Schedule in the base time zone; finance allocations (Phase 8).
+1. Review `stabilize`; apply `0022` and `0023` to Supabase; merge; check `/health/ready`.
+2. Hosted demo data (owner decision): `python scripts/seed_hosted.py` adds the new synthetic
+   agreements and equipment to records that are missing them; edited records stay as they are.
+3. Local: `python scripts/update_local.py` after each pull (migrates to head, explicit seeds,
+   verify). `--install` also installs the pinned packages.
+4. Next: review the open gates in the milestone table, then decide on Phase 8.
 
 ## History
 

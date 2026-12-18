@@ -1,5 +1,7 @@
 # ADR 0007 — Hosted test deployment (Vercel + Supabase)
 
+> **Amended by [ADR 0025](0025-stabilization-custody-dispatch-replay.md)** (2026-12-18): migrations 0009 and 0011–0014 missed the RLS treatment described below; migration `0022` applies it to every table of the schema and a test checks the catalog.
+
 Date: 2026-12-15. The deployment was **explicitly requested by the owner** (GitHub
 SkorykAnna/ModuLoad, Vercel team ModuLoad, a free Supabase project). It is a test stand,
 not production; data is synthetic only (`DEMO_SYNTHETIC`).

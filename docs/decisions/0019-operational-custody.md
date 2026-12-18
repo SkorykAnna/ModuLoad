@@ -1,5 +1,7 @@
 # ADR 0019 — Local execution, warehouse custody, trip plans and delivery
 
+> **Amended by [ADR 0022](0022-roles-and-approvals.md) and [ADR 0025](0025-stabilization-custody-dispatch-replay.md)** (2026-12-18): writes follow the role matrix of ADR 0022 (not only Admin / Dispatcher); receipts record their source and a direct receipt counts against the freight still at the shipper; legs leave warehouses through unit reservations; publish and dispatch share one set of freight rules; POD files are stored (ADR 0020).
+
 Date: 2026-12-17. Status: accepted prototype implementation decisions (plan R6).
 
 ## Scope and the Phase 3 gate

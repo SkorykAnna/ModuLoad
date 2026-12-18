@@ -1,5 +1,7 @@
 # ADR 0015 — Trips, confirmed and planned partials, driver change, TONU, charges
 
+> **Amended by [ADR 0025](0025-stabilization-custody-dispatch-replay.md)** (2026-12-18): a trip without a load plan is no longer dispatched without checks; consolidation permission, known weights and payload and the shipments' hard requirements are checked at dispatch.
+
 Status: ACCEPTED, 2026-12-16. Owner decisions (answers given the same day).
 
 ## Decision

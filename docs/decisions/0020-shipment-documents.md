@@ -1,5 +1,7 @@
 # ADR 0020 — Shipment documents: rate confirmation, BOL, cargo photo and POD
 
+> **Amended by [ADR 0025](0025-stabilization-custody-dispatch-replay.md)** (2026-12-18): the BOL and cargo photo rule applies to all three pickup paths (stop confirmation, trip pickup, local pickup at the shipper), and removal is serialized with pickups and closing.
+
 Date: 2026-12-17. Status: accepted prototype implementation decision.
 
 ## Context

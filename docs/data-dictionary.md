@@ -1,6 +1,8 @@
 # Data dictionary
 
-Current schema head: **`0021_user_profile`** (Alembic revisions `0001` … `0021`, all additive).
+Current schema head on branch `stabilize`: **`0023_custody_sources`** (Alembic revisions `0001` … `0023`, all additive; `main` and the hosted stand are at `0021_user_profile`).
+
+Every table has row level security without policies, and the Supabase Data API roles hold no privileges on tables or sequences (ADR 0007, enforced for all tables by `0022`).
 The future logical model is in master spec §6. Every business table has a UUID `id`,
 `organization_id` (scope comes from the session, never from the payload), and — where
 records are edited — a positive `version` for optimistic concurrency and
@@ -80,9 +82,9 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 | Table | Purpose and key fields |
 |---|---|
 | local_tasks | PICKUP / DELIVERY / TRANSFER / MAINTENANCE / TRAILER_MOVE, planned interval, optional driver and vehicle, state DRAFT → ASSIGNED → DISPATCHED → IN_PROGRESS → COMPLETED / FAILED / CANCELLED, version |
-| transport_legs | one cargo line of a local task: origin, destination, expected quantity |
+| transport_legs | one cargo line of a local task: origin, destination, expected quantity; `unit_id` + `reservation_id` when it leaves one of our warehouses (ADR 0025) |
 | local_task_events | append-only actuals: ARRIVAL / PICKUP (quantity) / DEPARTURE / COMPLETE / FAIL (reason) |
-| warehouse_receipts | what physically arrived at a warehouse or cross-dock: site, shipment, cargo line, optional leg, quantity, damaged quantity, time, notes |
+| warehouse_receipts | what physically arrived at a warehouse or cross-dock: site, shipment, cargo line, `source` (DIRECT / LEG / TRIP / RETURN), optional leg or trip allocation, quantity, damaged quantity, time, notes (ADR 0025) |
 | handling_units | one homogeneous lot per receipt: label `HU-000001`, site, shipment, cargo line, bin, version |
 | inventory_movements | append-only ledger: RECEIVE / ADJUST_IN / ADJUST_OUT / HOLD / RELEASE_HOLD / MOVE / LOAD (against a reservation), reason where required |
 | inventory_reservations | part of a unit promised to a purpose (a trip), state ACTIVE / RELEASED / CONSUMED |
