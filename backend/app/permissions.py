@@ -8,6 +8,7 @@ paperwork. HR keeps drivers and the fleet; SAFETY keeps trucks and compliance. W
 its own warehouses. READ_ONLY browses.
 """
 
+from collections.abc import Collection
 from typing import Literal
 from uuid import UUID
 
@@ -54,23 +55,23 @@ REQUEST_ONLY: dict[str, frozenset[str]] = {
 DIRECT_FLEET = frozenset({"OWNER", "ADMIN", "HR", "SAFETY"})
 
 
-def can_write(roles: tuple[str, ...] | list[str], kind: str) -> bool:
+def can_write(roles: Collection[str], kind: str) -> bool:
     return any(kind in WRITE_ACCESS.get(role, frozenset()) for role in roles)
 
 
-def can_read(roles: tuple[str, ...] | list[str], area: str) -> bool:
+def can_read(roles: Collection[str], area: str) -> bool:
     return any(area in READ_ACCESS.get(role, frozenset()) for role in roles)
 
 
-def is_admin(roles: tuple[str, ...] | list[str]) -> bool:
+def is_admin(roles: Collection[str]) -> bool:
     return bool(ADMINS & set(roles))
 
 
-def is_owner(roles: tuple[str, ...] | list[str]) -> bool:
+def is_owner(roles: Collection[str]) -> bool:
     return "OWNER" in roles
 
 
-def needs_approval(roles: tuple[str, ...] | list[str], area: str) -> bool:
+def needs_approval(roles: Collection[str], area: str) -> bool:
     """True when the user may ask for this change but not make it directly."""
     if area == "warehouse-sites":
         direct = bool(ADMINS & set(roles))
@@ -80,7 +81,7 @@ def needs_approval(roles: tuple[str, ...] | list[str], area: str) -> bool:
     return requested and not direct
 
 
-def can_open_documents(roles: tuple[str, ...] | list[str]) -> bool:
+def can_open_documents(roles: Collection[str]) -> bool:
     return can_write(roles, "shipments") or can_read(roles, "documents")
 
 

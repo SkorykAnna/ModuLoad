@@ -100,7 +100,7 @@ def test_login_logout_and_expired_sessions(workspace):
     )
     headers = login(client)
     old_cookie = client.cookies.get("moduload_session")
-    assert client.get("/api/v1/auth/session").json()["roles"] == ["ADMIN"]
+    assert client.get("/api/v1/auth/session").json()["roles"] == ["OWNER"]
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
     client.cookies.set("moduload_session", old_cookie)
     assert client.get("/api/v1/auth/session").status_code == 401
@@ -385,7 +385,9 @@ def test_dispatcher_writes_operational_directories_but_not_catalog_or_users(work
             json=payload,
         )
 
-    assert post("drivers", {"name": "Dispatch driver", "ownership": "COMPANY"}).status_code == 201
+    assert post("parties", {"name": "Dispatch broker", "roles": ["BROKER"]}).status_code == 201
+    asked = post("drivers", {"name": "Dispatch driver", "ownership": "COMPANY"})
+    assert asked.status_code == 202 and asked.json()["code"] == "APPROVAL_REQUESTED"
     catalog = post("equipment-profiles", {"name": "Dispatcher profile"})
     assert catalog.status_code == 403 and catalog.json()["code"] == "ROLE_FORBIDDEN"
     assert client.get("/api/v1/admin/users").json()["code"] == "ADMIN_REQUIRED"

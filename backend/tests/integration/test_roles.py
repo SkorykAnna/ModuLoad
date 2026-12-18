@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from test_reference_access import ORIGIN, csrf_headers, workspace  # noqa: F401
 
+from app.references import DriverInput
 from app.seed_demo_clean import demo_id
 
 DRIVER = str(demo_id("driver:company"))
@@ -40,18 +41,21 @@ def driver(client):
     return client.get(f"/api/v1/references/drivers/{DRIVER}").json()
 
 
+def form(record, **changes):
+    """The whole record as the edit form sends it, with some fields changed."""
+    return {**{k: record[k] for k in DriverInput.model_fields if k in record}, **changes}
+
+
 def test_dispatcher_asks_admin_approves_or_rejects(workspace):
     client, _ = workspace
     dispatcher = csrf_headers(client, "demo.dispatcher")
     before = driver(client)
     # Notes are free: they save at once.
     notes = send(client, "PATCH", f"/api/v1/references/drivers/{DRIVER}", dispatcher,
-                 {**{k: before[k] for k in ("name", "ownership")}, "notes": "Has PPE",
-                  "version": before["version"]})  # fmt: skip
+                 form(before, notes="Has PPE"))  # fmt: skip
     assert notes.status_code == 200, notes.text
     current = notes.json()
-    rename = {"name": "Renamed Driver", "ownership": current["ownership"],
-              "notes": "Has PPE", "version": current["version"]}  # fmt: skip
+    rename = form(current, name="Renamed Driver")
     queued = send(client, "PATCH", f"/api/v1/references/drivers/{DRIVER}", dispatcher, rename)
     assert queued.status_code == 202 and queued.json()["code"] == "APPROVAL_REQUESTED"
     request_id = queued.json()["change_request_id"]

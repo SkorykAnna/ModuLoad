@@ -313,12 +313,12 @@ def update_user(
     )
     if access_changed:
         need_owner(principal)
-    if ("OWNER" in payload.roles) != ("OWNER" in membership.roles):
-        raise ApiError(422, "OWNER_TRANSFER", "Ownership moves only with Transfer ownership.")
     if user.id == principal.user_id and (not is_admin(payload.roles) or not payload.active):
         raise ApiError(
             409, "SELF_LOCKOUT", "You cannot remove your own admin role or deactivate yourself."
         )
+    if ("OWNER" in payload.roles) != ("OWNER" in membership.roles):
+        raise ApiError(422, "OWNER_TRANSFER", "Ownership moves only with Transfer ownership.")
     if "OWNER" in membership.roles and not payload.active:
         raise ApiError(409, "OWNER_ACTIVE", "The account owner stays active.")
     check_facilities(session, principal, payload.facility_ids)

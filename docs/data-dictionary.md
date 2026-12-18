@@ -1,6 +1,6 @@
 # Data dictionary
 
-Current schema head: **`0019_documents`** (Alembic revisions `0001` … `0019`, all additive).
+Current schema head: **`0020_roles`** (Alembic revisions `0001` … `0020`, all additive).
 The future logical model is in master spec §6. Every business table has a UUID `id`,
 `organization_id` (scope comes from the session, never from the payload), and — where
 records are edited — a positive `version` for optimistic concurrency and
@@ -92,6 +92,7 @@ history), `origin` (`MANUAL` or `DEMO_SYNTHETIC`).
 | trip_freight_events | confirmed custody changes per allocation: LOAD / PICKUP / DELIVER / SHORT / DAMAGE / REFUSE / RETURN |
 | trip_manifests | snapshot of what left with the truck at each dispatch |
 | shipment_pods | proof of delivery received for a shipment: time and document reference |
+| change_requests | a change a dispatcher asked for: area, entity, summary, the API call (method, path, JSON body, hash), state PENDING / APPROVED / REJECTED / CANCELLED, who asked and who decided, rejection note (ADR 0022) |
 | shipment_documents | files kept on a shipment: RATE_CON / BOL / CARGO_PHOTO / POD / OTHER, optional stop, name, detected type, size ≤ 4 MB, SHA-256, notes, uploader; soft removal with a reason (ADR 0020) |
 
 Balances are projections: on hand = received ± adjustments − loaded; available = on hand −

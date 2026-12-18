@@ -57,7 +57,8 @@ def concurrent_app():
         admin_engine.dispose()
 
 
-def test_two_admins_cannot_demote_each_other_at_once(concurrent_app, monkeypatch):
+def test_admin_cannot_demote_the_owner_while_being_demoted(concurrent_app, monkeypatch):
+    """Only the owner changes roles (ADR 0022); racing requests leave the owner in charge."""
     application, engine = concurrent_app
     first = TestClient(application, base_url="http://127.0.0.1")
     second = TestClient(application, base_url="http://127.0.0.1")
@@ -70,9 +71,6 @@ def test_two_admins_cannot_demote_each_other_at_once(concurrent_app, monkeypatch
     assert promoted.status_code == 200, promoted.text
     b_headers = csrf_headers(second, "demo.dispatcher")
 
-    # Hold both requests right after they count admins: without the lock both would
-    # count two and both demotions would commit. With the lock the second request
-    # waits for the first, then finds its own admin role gone.
     barrier = threading.Barrier(2)
     counted = users_module.active_admins
 
@@ -106,13 +104,17 @@ def test_two_admins_cannot_demote_each_other_at_once(concurrent_app, monkeypatch
 
     assert sorted(results.values()) == [200, 403], results
     with engine.connect() as connection:
-        admins = connection.execute(
-            text(
-                "select count(*) from memberships m join users u on u.id = m.user_id "
-                "where u.active and m.roles @> '[\"ADMIN\"]'::jsonb"
+        roles = (
+            connection.execute(
+                text(
+                    "select m.roles from memberships m join users u on u.id = m.user_id "
+                    "where u.active and (m.roles ? 'ADMIN' or m.roles ? 'OWNER')"
+                )
             )
-        ).scalar()
-    assert admins == 1
+            .scalars()
+            .all()
+        )
+    assert roles == [["OWNER"]]
 
 
 def test_rt08_one_driver_cannot_be_booked_on_two_trucks_at_once(concurrent_app):
@@ -121,7 +123,7 @@ def test_rt08_one_driver_cannot_be_booked_on_two_trucks_at_once(concurrent_app):
     first = TestClient(application, base_url="http://127.0.0.1")
     second = TestClient(application, base_url="http://127.0.0.1")
     a_headers = csrf_headers(first, "demo.admin")
-    b_headers = csrf_headers(second, "demo.dispatcher")
+    b_headers = csrf_headers(second, "demo.admin")  # dispatchers only ask for crews (ADR 0022)
     truck = first.post(
         "/api/v1/references/vehicles",
         headers={**a_headers, "Idempotency-Key": str(uuid4())},

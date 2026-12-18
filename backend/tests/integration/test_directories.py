@@ -228,15 +228,19 @@ def test_rt19_credentials_and_rt21_area(workspace):  # noqa: F811
     refused = client.put(f"/api/v1/drivers/{driver}/credentials/WORK_AUTHORIZATION",
                          headers=dispatcher, json={"status": "NOT_AUTHORIZED"})  # fmt: skip
     assert refused.status_code == 403
-    twic = client.put(f"/api/v1/drivers/{driver}/credentials/TWIC", headers=dispatcher,
-                      json={"status": "VERIFIED", "expires_on": "2020-01-01"})  # fmt: skip
-    assert twic.status_code == 200 and twic.json()["items"][0]["expired_by_date"] is True
+    asked = client.put(f"/api/v1/drivers/{driver}/credentials/TWIC", headers=dispatcher,
+                       json={"status": "VERIFIED", "expires_on": "2020-01-01"})  # fmt: skip
+    assert asked.status_code == 202  # a dispatcher asks; an admin approves (ADR 0022)
     numbers = client.put(f"/api/v1/drivers/{driver}/credentials/TWIC", headers=dispatcher,
                          json={"status": "VERIFIED", "notes": "card 12345678"})  # fmt: skip
     assert numbers.status_code == 422
 
     client.cookies.clear()
     admin = login(client)
+    item = client.get("/api/v1/approvals").json()["items"][0]
+    twic = client.request(item["method"], item["path"], json=item["body"],
+                          headers={**admin, "X-Change-Request": item["id"]})  # fmt: skip
+    assert twic.status_code == 200 and twic.json()["items"][0]["expired_by_date"] is True
     set_auth = client.put(f"/api/v1/drivers/{driver}/credentials/WORK_AUTHORIZATION",
                           headers=admin, json={"status": "NOT_AUTHORIZED"})  # fmt: skip
     assert set_auth.status_code == 200
