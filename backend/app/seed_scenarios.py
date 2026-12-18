@@ -273,7 +273,7 @@ SHIPMENTS: list[dict[str, Any]] = [
      "stops": [("F03", "PICKUP", 5, 8), ("F11", "DELIVERY", 7, 10)],
      "lines": [(0, 1, "Consolidated goods", 6, 5000, PALLET)],
      "notes": "Planned warehouse path: Orchard Packing → ModuLoad Demo Hub (W01) → Maple Retail. "
-              "The pack creates no tasks, receipts or plans; they are recorded through the app."},
+              "Warehouse legs are a plan only; receiving, stock and storage are not executable yet."},
     {"code": "S10", "broker": "B03", "service": "WAREHOUSE_CONSOLIDATION", "label": "PARTIAL", "miles": 550,
      "consolidation": True,
      "stops": [("F01", "PICKUP", 5, 9), ("F12", "DELIVERY", 7, 13)],
