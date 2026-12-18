@@ -35,6 +35,7 @@ from app.db.reference_models import AuditEvent, Driver, Location, Party, Vehicle
 from app.db.session import Database
 from app.errors import ApiError
 from app.permissions import STORAGE_SITES, can_write, is_admin, is_storage
+from app.scheduling import lock_schedule
 from app.timezones import site_zone
 
 router = APIRouter(prefix="/api/v1", tags=["Resource directories"])
@@ -920,6 +921,7 @@ def get_traits(
 @router.put("/traits")
 def put_traits(payload: TraitsInput, principal: Writer, session: Database) -> list[dict[str, Any]]:
     """Validated aggregate update; codes not listed stay as they are."""
+    lock_schedule(session, principal.organization_id)  # dispatch reads equipment (ADR 0025)
     kind, target_id = parse_target(payload.target)
     require_write(principal, kind)
     owned(session, principal, kind, target_id)

@@ -1,3 +1,5 @@
+import os
+
 from alembic import context
 from sqlalchemy import create_engine, pool
 
@@ -18,6 +20,20 @@ from app.db import (  # noqa: F401 — register metadata
 )
 from app.db.models import Base
 
+# Downgrades of the older revisions drop tables and columns with their data. They are refused
+# unless this variable names a throwaway database; the refusal rolls the whole run back.
+DOWNGRADE_FLAG = "TMS_ALLOW_DOWNGRADE"
+DISPOSABLE = "disposable-database"
+
+
+def refuse_downgrade(ctx, step, heads, run_args) -> None:  # noqa: ANN001 — alembic callback
+    if not step.is_upgrade and os.environ.get(DOWNGRADE_FLAG) != DISPOSABLE:
+        raise RuntimeError(
+            "Downgrades are refused: they can drop data. Only for a throwaway database set "
+            f"{DOWNGRADE_FLAG}={DISPOSABLE}; never on a database with data you keep."
+        )
+
+
 supplied_connection = context.config.attributes.get("connection")
 database_url = None
 if supplied_connection is None:
@@ -33,12 +49,16 @@ if context.is_offline_mode():
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        on_version_apply=refuse_downgrade,
     )
     with context.begin_transaction():
         context.run_migrations()
 elif supplied_connection is not None:
     context.configure(
-        connection=supplied_connection, target_metadata=Base.metadata, compare_type=True
+        connection=supplied_connection,
+        target_metadata=Base.metadata,
+        compare_type=True,
+        on_version_apply=refuse_downgrade,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -52,7 +72,10 @@ else:
     try:
         with engine.connect() as connection:
             context.configure(
-                connection=connection, target_metadata=Base.metadata, compare_type=True
+                connection=connection,
+                target_metadata=Base.metadata,
+                compare_type=True,
+                on_version_apply=refuse_downgrade,
             )
             with context.begin_transaction():
                 context.run_migrations()

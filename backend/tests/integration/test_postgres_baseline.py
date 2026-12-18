@@ -132,3 +132,38 @@ def test_every_table_has_row_level_security_and_no_api_grants():
                 transaction.rollback()  # the probe role and schema disappear with the rollback
     finally:
         engine.dispose()
+
+
+@pytest.mark.postgres
+def test_downgrade_is_refused_unless_the_database_is_disposable(monkeypatch):
+    url = os.environ.get("TMS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TMS_TEST_DATABASE_URL not set; real PostgreSQL gate NOT verified")
+    Settings(_env_file=None, database_url=SecretStr(url), demo_mode=True)
+    engine = create_engine(url, connect_args={"connect_timeout": 3})
+    try:
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                schema = f"test_{uuid4().hex}"
+                connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+                connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+                config.attributes["connection"] = connection
+                command.upgrade(config, "0021_user_profile")
+                monkeypatch.delenv("TMS_ALLOW_DOWNGRADE", raising=False)
+                with pytest.raises(RuntimeError, match="Downgrades are refused"):
+                    with connection.begin_nested():
+                        command.downgrade(config, "0020_roles")
+                columns = {c["name"] for c in inspect(connection).get_columns("users")}
+                assert {"full_name", "email"} <= columns  # nothing was dropped
+                # The newest revisions refuse even on a throwaway database.
+                command.upgrade(config, "head")
+                monkeypatch.setenv("TMS_ALLOW_DOWNGRADE", "disposable-database")
+                with pytest.raises(RuntimeError, match="reviewed migration"):
+                    with connection.begin_nested():
+                        command.downgrade(config, "0022_protect_all_tables")
+            finally:
+                transaction.rollback()
+    finally:
+        engine.dispose()

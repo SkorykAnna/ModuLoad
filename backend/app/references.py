@@ -27,6 +27,7 @@ from app.db.session import Database
 from app.errors import ApiError
 from app.geocoding import ZIP_PATTERN, complete_address, geocode_values, is_mappable
 from app.permissions import can_write, is_storage
+from app.scheduling import lock_schedule
 from app.timezones import resolve
 
 router = APIRouter(prefix="/api/v1", tags=["Reference data"])
@@ -461,6 +462,9 @@ def save(
 ) -> dict[str, object]:
     if not can_write(principal.roles, kind):
         raise ApiError(403, "ROLE_FORBIDDEN", "Your role cannot change this directory.")
+    if kind in ("vehicles", "drivers"):
+        # A dispatch reads truck capacity and driver facts under the same lock (ADR 0025).
+        lock_schedule(session, principal.organization_id)
     approval_gate(kind, payload, principal, session, request, record_id)
     fingerprint = commands.fingerprint(
         request.method, request.url.path, payload.model_dump(mode="json")
