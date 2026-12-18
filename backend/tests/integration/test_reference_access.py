@@ -2,7 +2,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -986,10 +986,10 @@ def test_trip_with_confirmed_and_tentative_loads_driver_change_and_tonu(workspac
             )
             session.execute(
                 update(CargoLine)
-                .where(CargoLine.shipment_id == shipment_id, CargoLine.weight_lb.is_(None))
+                .where(CargoLine.shipment_id == UUID(shipment_id), CargoLine.weight_lb.is_(None))
                 .values(weight_lb=500)
             )
-        session.execute(update(Vehicle).where(Vehicle.id == truck).values(payload_lb=20000))
+        session.execute(update(Vehicle).where(Vehicle.id == UUID(truck)).values(payload_lb=20000))
         session.commit()
     dispatch = client.patch(
         f"/api/v1/trips/{trip_id}",
