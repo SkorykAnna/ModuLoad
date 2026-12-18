@@ -243,6 +243,7 @@ def create_task(
     )
     storage = storage_sites(session, {item.origin_id for item in payload.legs})
     from_shipper: dict[UUID, Decimal] = {}
+    new_legs: list[TransportLeg] = []
     for item in payload.legs:
         shipment = owned(session, principal, Shipment, item.shipment_id)
         cargo = cargo_rows.get(item.cargo_line_id)
@@ -284,7 +285,7 @@ def create_task(
             )
         else:
             from_shipper[cargo.id] = from_shipper.get(cargo.id, Decimal(0)) + item.expected_quantity
-        session.add(
+        new_legs.append(
             TransportLeg(
                 organization_id=principal.organization_id,
                 task_id=task.id,
@@ -292,8 +293,10 @@ def create_task(
                 **item.model_dump(),
             )
         )
+    # Checked before the new legs exist, so they are not counted against themselves.
     for cargo_id, wanted in from_shipper.items():
         require_origin_quantity(session, cargo_rows[cargo_id], wanted)
+    session.add_all(new_legs)
     return finish(session, principal, task, key, fingerprint, "CREATE")
 
 
