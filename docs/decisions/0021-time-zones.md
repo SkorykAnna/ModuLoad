@@ -28,6 +28,8 @@ need to see the clock of the zone they care about.
   its list picks the display zone (US zones, UTC, London, Paris, Kyiv and the device's own).
   The choice is kept per browser. It applies to times not tied to a facility: audit and upload
   times, published plan revisions, resource status times, the Local Schedule day boundaries.
+- US zones read the clock in 12 hours with AM / PM ("Jan 14, 8:00 AM CST"); other zones in 24
+  hours. Date-and-time input fields follow the device's own setting.
 - Instants are still stored in UTC (`timestamptz`); facility wall-clock values keep their zone
   next to them, as before.
 

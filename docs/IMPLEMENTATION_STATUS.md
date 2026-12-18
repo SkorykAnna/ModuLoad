@@ -124,6 +124,10 @@ Decision: [ADR 0022](decisions/0022-roles-and-approvals.md). Migration `0020_rol
 | Two racing role changes leave the owner in charge; two admins booking one driver: one wins | `test_admin_concurrency.py` | Passed |
 | UI: hint on the driver form, approval notice instead of an error, Approvals badge, field-by-field “now → requested”, Approve applies the change | Edge walk-through on the seeded sandbox | Passed |
 
+Also on this branch: the main menu collapses to a rail of icons (remembered per browser) and is a
+drawer on phones, with theme, password and sign-out inside it; US time zones show 12-hour
+AM / PM times.
+
 Checks on branch `roles`: ruff, ruff format, mypy clean; migrations up / check / down to
 `0019_documents` / up; **133 backend tests passed**; frontend lint, typecheck, **54 vitest
 tests**, build; Edge E2E **3 passed** (navigation, operations, reference workspace incl. phone
